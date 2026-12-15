@@ -168,7 +168,7 @@ public class WorldMartialArtsTournamentManager implements Runnable {
                     Player p1 = getPlayerById(listReg.get(i));
                     Player p2 = getPlayerById(listReg.get(i + 1));
                     Zone z = getZoneTournament();
-                    WorldMartialArtsTournament wmat = new WorldMartialArtsTournament(p1, p2, z);
+                    WorldMartialArtsTournament wmat = new WorldMartialArtsTournament(p1, p2, z, gem, gold);
                     addWMAT(wmat);
                 }
                 lastWaitTime = System.currentTimeMillis();

@@ -712,15 +712,23 @@ public class Zone {
     }
 
     public void sendBigBoss(Player player) {
+        if (player == null) {
+            return;
+        }
         for (Mob mob : this.mobs) {
-            if (!mob.isDie() && mob.tempId == ConstMob.HIRUDEGARN) {
-                if (mob.lvMob >= 1) {
-                    Service.gI().sendBigBoss2(player, 6, mob);
+            if (mob.tempId == ConstMob.HIRUDEGARN) {
+                if (!mob.isDie()) {
+                    if (mob.lvMob >= 1) {
+                        Service.gI().sendBigBoss2(player, 6, mob);
+                    }
+                    if (mob.lvMob >= 2) {
+                        Service.gI().sendBigBoss2(player, 5, mob);
+                    }
                 }
-                if (mob.lvMob >= 2) {
-                    Service.gI().sendBigBoss2(player, 5, mob);
-                }
-                break;
+            } else if (mob.isDie() && mob.tempId == ConstMob.ROBOT_BAO_VE) {
+                Service.gI().sendBigBoss(player, 6);
+            } else if (mob.isDie() && mob.tempId == ConstMob.VUA_BACH_TUOC) {
+                Service.gI().sendBigBoss(player, 7);
             }
         }
     }

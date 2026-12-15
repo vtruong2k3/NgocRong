@@ -94,9 +94,6 @@ import services.shenron.Shenron_Service;
 import java.util.List;
 import npc.list.ToriBot;
 import services.shenron.SummonDragon;
-import static services.shenron.SummonDragon.SHENRON_1_STAR_WISHES_1;
-import static services.shenron.SummonDragon.SHENRON_1_STAR_WISHES_2;
-import static services.shenron.SummonDragon.SHENRON_SAY;
 import services.shenron.SummonDragonNamek;
 
 public class NpcFactory {
@@ -275,28 +272,21 @@ public class NpcFactory {
                         break;
                     case ConstNpc.SHENRON_CONFIRM:
                         if (select == 0) {
-                            SummonDragon.gI().confirmWish();
+                            SummonDragon.gI().confirmWish(player);
                         } else if (select == 1) {
                             SummonDragon.gI().reOpenShenronWishes(player);
                         }
                         break;
                     case ConstNpc.SHENRON_1_1:
-                        if (player.idMark.getIndexMenu() == ConstNpc.SHENRON_1_1 && select == SHENRON_1_STAR_WISHES_1.length - 1) {
-                            NpcService.gI().createMenuRongThieng(player, ConstNpc.SHENRON_1_2, SHENRON_SAY, SHENRON_1_STAR_WISHES_2);
-                            break;
-                        }
                     case ConstNpc.SHENRON_1_2:
-                        if (player.idMark.getIndexMenu() == ConstNpc.SHENRON_1_2 && select == SHENRON_1_STAR_WISHES_2.length - 1) {
-                            NpcService.gI().createMenuRongThieng(player, ConstNpc.SHENRON_1_1, SHENRON_SAY, SHENRON_1_STAR_WISHES_1);
-                            break;
-                        }
                     case ConstNpc.SHENRON_1_3:
-                        if (player.idMark.getIndexMenu() == ConstNpc.SHENRON_1_2 && select == SHENRON_1_STAR_WISHES_2.length - 1) {
-                            NpcService.gI().createMenuRongThieng(player, ConstNpc.SHENRON_1_1, SHENRON_SAY, SHENRON_1_STAR_WISHES_1);
-                            break;
-                        }
+                        SummonDragon.gI().handleWishMenuSelection(player, player.idMark.getIndexMenu(), select);
+                        break;
+                    case ConstNpc.SHENRON_2:
+                    case ConstNpc.SHENRON_3:
+                        SummonDragon.gI().handleWishMenuSelection(player, player.idMark.getIndexMenu(), select);
+                        break;
                     default:
-                        SummonDragon.gI().showConfirmShenron(player, player.idMark.getIndexMenu(), (byte) select);
                         break;
                 }
             }

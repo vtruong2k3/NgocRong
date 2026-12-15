@@ -420,14 +420,39 @@ public class BossManager implements Runnable {
 
     @Override
    public void run() {
+        long overrunCount = 0;
+        long lastOverrunLogAt = 0;
+        long lastErrorLogAt = 0;
         while (ServerManager.isRunning) {
+            long st = System.currentTimeMillis();
             try {
-                long st = System.currentTimeMillis();
                 for (Boss boss : this.bosses) {
                     boss.update();
                 }
-                Thread.sleep(150 - (System.currentTimeMillis() - st));
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                long now = System.currentTimeMillis();
+                if (lastErrorLogAt == 0 || now - lastErrorLogAt >= 10_000) {
+                    Logger.logException(BossManager.class, e, "Lỗi khi cập nhật boss");
+                    lastErrorLogAt = now;
+                }
+            }
+
+            long remaining = 150 - (System.currentTimeMillis() - st);
+            if (remaining > 0) {
+                try {
+                    Thread.sleep(remaining);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            } else {
+                overrunCount++;
+                long now = System.currentTimeMillis();
+                if (lastOverrunLogAt == 0 || now - lastOverrunLogAt >= 10_000) {
+                    Logger.warningln("BossManager vượt chu kỳ 150 ms " + overrunCount + " lần; vòng gần nhất mất "
+                            + (now - st) + " ms");
+                    lastOverrunLogAt = now;
+                }
             }
         }
     }

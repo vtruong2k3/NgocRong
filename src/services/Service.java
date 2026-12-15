@@ -1916,6 +1916,20 @@ public class Service {
         }
     }
 
+    public void sendBigBoss(Player player, int action) {
+        Message msg = null;
+        try {
+            msg = new Message(102);
+            msg.writer().writeByte(action);
+            player.sendMessage(msg);
+        } catch (Exception e) {
+        } finally {
+            if (msg != null) {
+                msg.cleanup();
+            }
+        }
+    }
+
     public void sendBigBoss2(Zone zone, int action, Mob bigboss) {
         Message msg = null;
         try {

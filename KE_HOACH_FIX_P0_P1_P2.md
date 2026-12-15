@@ -18,6 +18,8 @@ Mục tiêu đầu tiên là bảo vệ tài khoản và tài sản người ch�
 
 ### Cách dùng kế hoạch
 
+Áp dụng [quy tắc làm task](AGENTS.md) cho từng mã. Trước khi sửa mã, đọc luồng liên quan và lưu phương án theo [mẫu plan](docs/plans/MAU.md). Sau mỗi lượt, ghi [nhật ký thay đổi](CHANGELOG.md), cập nhật tài liệu và tiến độ. Xem [hướng dẫn kiểm thử và nghiệm thu](docs/README.md).
+
 - Mỗi mã dưới đây là một đầu việc. Chỉ đánh dấu hoàn thành khi có thay đổi được rà soát, ca kiểm thử đạt và bằng chứng sau khi đăng nhập lại nếu có ghi dữ liệu.
 - Đường dẫn Java viết ngắn trong nội dung tính từ `src/`. Số dòng tham chiếu bản đã đọc. Dùng tên lớp và phương thức nếu dòng thay đổi.
 - Các mục P1-01, P1-02 được làm sớm vì cách lưu dữ liệu ảnh hưởng trực tiếp đến P0. Giữ số P2 theo báo cáo, nhưng bảo vệ ngay các luồng có thể trừ tiền, tiêu vật phẩm hoặc đóng máy chủ. Không cần đợi hết P1 mới chặn các luồng này.
@@ -49,10 +51,11 @@ Mục tiêu đầu tiên là bảo vệ tài khoản và tài sản người ch�
 
 P0-06 đã chuyển luồng Trade sang một transaction DB cho cả hai người và lịch sử, nhưng chưa có DB thử để chứng minh rollback toàn luồng `Trade`, tải lại sau đăng nhập hoặc xử lý mã giao dịch bền vững. Hiện không có lỗi test đã biết; các mục đã sửa vẫn giữ trạng thái mở cho tới khi kiểm thử tích hợp với DB/client đạt yêu cầu.
 
-**Còn lại chưa triển khai hoặc mới hoàn tất một phần (cập nhật 15/12/2026, build sạch, 979 assertion đạt):**
+**Còn lại chưa triển khai hoặc mới hoàn tất một phần (cập nhật 15/12/2026, build sạch, 979 assertion đạt theo lần chạy trước):**
 - **P0 còn lại:** `P0-03` (băm mật khẩu Argon2id, bỏ tài khoản mẫu `nro.sql`) và phần hoàn thiện/kiểm tra lại `P0-12` (`TransactionService` / `Trade` tích hợp `TradePersistence`, mã giao dịch bền vững).
-- **P1 chưa bắt đầu:** `P1-01` đến `P1-10` (đồng bộ đọc/ghi nhân vật, lịch sử Siêu Hạng, vòng cập nhật 1 nơi, thread/timer, session queue, concurrent collections, HikariCP, Boss/MobEffectSkill/BigBoss, cache hiệu ứng map, bảo trì lưu sạch).
-- **P2 chưa bắt đầu:** `P2-01` đến `P2-16` (giftcode hết hạn & giới hạn vàng, Rồng Thần `+10 tỷ` cộng dồn & trang 2/3, đếm ngược bảo trì, chế tạo Thiên Sứ, Đại hội võ thuật, `TreasureUnderSea`, Chibi, `NPoint`/`PetService`, bảng thưởng vòng quay VIP, `InventoryService.itemBodyToBox`/`addEnemy`, lệnh `Command`/chat `LanCon`, icon/eff_map, danh hiệu, boss sự kiện, tính năng dang dở, hợp nhất `TrainingService`).
+- **P1:** `P1-01` đến `P1-07` và `P1-09` đến `P1-10` chưa bắt đầu. `P1-08` đã sửa vòng tự nổ boss, chu kỳ cập nhật boss, hiệu ứng mù và thông báo chết của Robot Bảo Vệ/Vua Bạch Tuộc; còn chờ kiểm thử vòng sống/chết/hồi sinh và người chơi mới vào khu.
+- **P2:** `P2-01`, `P2-03` đến `P2-04`, `P2-07` đến `P2-09` và `P2-11` đến `P2-16` chưa bắt đầu. `P2-02` đã nối đúng vòng trang 1 → 2 → 3 → 1, thêm hai điều ước nâng quần, đổi điều ước vàng trang 1 thành cộng tối đa 10 tỷ và xác thực người xác nhận; còn chờ kiểm thử và chốt quy tắc tiêu ngọc rồng khi hết giờ/ngắt kết nối. `P2-05` đã dùng thời gian thực cho 180 giây thi đấu, chụp thưởng vàng/ngọc lúc ghép trận, cộng đúng số cấu hình và chặn quyết toán lặp; còn chờ thử đủ 5 hạng giải và các cách kết thúc. `P2-06` đã sửa phép nhân/giới hạn chỉ số boss và kiểm tra cấp 1–110. `P2-10` đã sửa chuyển trang bị sang rương và so ID kẻ thù; các mục đã sửa còn chờ kiểm thử biên và chơi qua client.
+- **Kiểm thử ngày 15/12/2026** sau các thay đổi `P1-08`, `P2-02`, `P2-05`, `P2-06`, `P2-10` đạt 979 assertion và đóng gói thành công trên bản sao riêng. Windows bỏ qua ca liên kết tượng trưng của `P0-04`. Năm mục trên vẫn mở vì còn thiếu các ca nghiệm thu riêng và kiểm thử server/client. Xem [kết quả DOC-01](docs/plans/DOC-01-quy-trinh-task.md).
 
 **Thứ tự làm tiếp đề xuất.** Có thể giao song song theo nhóm file tách biệt (sau khi chạy `codex logout` + `codex login` lại cho Codex CLI): (1) nhóm nhỏ ít xung đột `P1-08` + `P2-06` + `P2-10`, (2) `P2-02` (Rồng Thần `+10 tỷ` cộng dồn + trang 2/3), (3) `P2-01` (Giftcode) + `P2-03` (Bảo trì) + `P2-05` (ĐHVT), rồi (4) nhóm kiến trúc/DB lớn `P0-03`, hoàn thiện `P0-12`, và `P1-01..P1-10`.
 

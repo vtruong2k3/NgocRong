@@ -102,7 +102,10 @@ public class Boss extends Player implements IBoss {
 
     public int error;
 
-    public boolean prepareBom;
+    public volatile boolean prepareBom;
+    private long prepareBomStartedAt;
+    private Player prepareBomAttacker;
+    private Zone prepareBomZone;
 
     public boolean isNotifyDisabled;
     public boolean isZone01SpawnDisabled;
@@ -338,6 +341,7 @@ public class Boss extends Player implements IBoss {
     @Override
     public void update() {
         if (prepareBom) {
+            updatePrepareBom();
             return;
         }
         super.update();
@@ -388,6 +392,48 @@ public class Boss extends Player implements IBoss {
             case LEAVE_MAP ->
                 this.leaveMap();
         }
+    }
+
+    private synchronized void updatePrepareBom() {
+        if (!prepareBom) {
+            return;
+        }
+        Zone blastZone = this.prepareBomZone;
+        if (blastZone == null || this.zone != blastZone || this.bossStatus == BossStatus.LEAVE_MAP
+                || this.bossStatus == BossStatus.RESPAWN || this.bossStatus == BossStatus.REST) {
+            clearPrepareBom();
+            return;
+        }
+        if (System.currentTimeMillis() - this.prepareBomStartedAt < 2500) {
+            return;
+        }
+
+        Player attacker = this.prepareBomAttacker;
+        clearPrepareBom();
+        setDie(this);
+        die(attacker);
+        long damage = this.nPoint.hpMax;
+        for (Mob mob : blastZone.mobs) {
+            mob.injured(this, damage, true);
+        }
+        if (!MapService.gI().isMapOffline(blastZone.map.mapId)) {
+            List<Player> playersMap = blastZone.getNotBosses();
+            for (int i = playersMap.size() - 1; i >= 0; i--) {
+                Player player = playersMap.get(i);
+                if (!this.equals(player)) {
+                    player.injured(this, damage, false, false);
+                    PlayerService.gI().sendInfoHpMpMoney(player);
+                    Service.gI().Send_Info_NV(player);
+                }
+            }
+        }
+    }
+
+    private void clearPrepareBom() {
+        this.prepareBom = false;
+        this.prepareBomStartedAt = 0;
+        this.prepareBomAttacker = null;
+        this.prepareBomZone = null;
     }
 
     @Override
@@ -803,55 +849,36 @@ public class Boss extends Player implements IBoss {
     }
 
     @Override
-    public void setBom(Player plAtt) {
-        try {
-            if (!prepareBom) {
-                prepareBom = true;
-                this.nPoint.hp = 1;
-                long lastTime = System.currentTimeMillis();
-                //gồng tự sát
-                Service.gI().chat(Boss.this, "Rồi, rồi, mày xong rồi!");
-                Message msg;
-                try {
-                    msg = new Message(-45);
-                    msg.writer().writeByte(7);
-                    msg.writer().writeInt((int) Boss.this.id);
-                    msg.writer().writeShort(104);
-                    msg.writer().writeShort(2000);
-                    Service.gI().sendMessAllPlayerInMap(Boss.this, msg);
-                    msg.cleanup();
-                } catch (IOException e) {
-                }
-                while (prepareBom) {
-                    if (Util.canDoWithTime(lastTime, 2500)) {
-                        setDie(this);
-                        die(plAtt);
-                        long dame = Boss.this.nPoint.hpMax;
-                        for (Mob mob : Boss.this.zone.mobs) {
-                            mob.injured(Boss.this, dame, true);
-                        }
-                        List<Player> playersMap = Boss.this.zone.getNotBosses();
-                        if (!MapService.gI().isMapOffline(Boss.this.zone.map.mapId)) {
-                            //Sử dụng vòng for lặp ngược để hạn chế lỗi đồng bộ
-                            for (int i = playersMap.size() - 1; i >= 0; i--) {
-                                Player pl = playersMap.get(i);
-                                if (!Boss.this.equals(pl)) {
-                                    pl.injured(Boss.this, dame, false, false);
-                                    PlayerService.gI().sendInfoHpMpMoney(pl);
-                                    Service.gI().Send_Info_NV(pl);
-                                }
-                            }
-                        }
-                        prepareBom = false;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            if (prepareBom) {
-                prepareBom = false;
-            }
+    public synchronized void setBom(Player plAtt) {
+        if (prepareBom) {
+            return;
+        }
+        Zone currentZone = this.zone;
+        if (currentZone == null) {
             setDie(this);
             die(plAtt);
+            return;
+        }
+        prepareBom = true;
+        this.prepareBomStartedAt = System.currentTimeMillis();
+        this.prepareBomAttacker = plAtt;
+        this.prepareBomZone = currentZone;
+        this.nPoint.hp = 1;
+        Service.gI().chat(this, "Rồi, rồi, mày xong rồi!");
+        Message msg = null;
+        try {
+            msg = new Message(-45);
+            msg.writer().writeByte(7);
+            msg.writer().writeInt((int) this.id);
+            msg.writer().writeShort(104);
+            msg.writer().writeShort(2000);
+            Service.gI().sendMessAllPlayerInMap(this, msg);
+        } catch (IOException e) {
+            utils.Logger.logException(Boss.class, e, "Không gửi được hiệu ứng boss tự nổ");
+        } finally {
+            if (msg != null) {
+                msg.cleanup();
+            }
         }
     }
 

@@ -120,6 +120,10 @@ public class TreasureUnderSea implements Runnable {
     }
 
     public void openBanDoKhoBau(Player plOpen, Clan clan, byte level) {
+        if (level < 1 || level > 110) {
+            Service.gI().sendThongBao(plOpen, "Cấp độ hang kho báu phải từ 1 đến 110");
+            return;
+        }
         try {
             this.level = level;
             this.lastTimeOpen = System.currentTimeMillis();
@@ -175,15 +179,15 @@ public class TreasureUnderSea implements Runnable {
 
             if (zone.map.mapId == 137) {
                 try {
-                    long bossDamage = (200000 * level);
-                    long bossMaxHealth = (200000000 * level);
-                    bossDamage = Math.min(bossDamage, 200000000L);
-                    bossMaxHealth = Math.min(bossMaxHealth, 2000000000L);
+                    long bossDamage = 200_000L * level;
+                    long bossMaxHealth = 200_000_000L * level;
+                    int cappedBossDamage = (int) Math.min(bossDamage, 200_000_000L);
+                    int cappedBossMaxHealth = (int) Math.min(bossMaxHealth, 2_000_000_000L);
                     boss = new TrungUyXanhLo(
                             zone,
                             level,
-                            (int) bossDamage,
-                            (int) bossMaxHealth
+                            cappedBossDamage,
+                            cappedBossMaxHealth
                     );
                 } catch (Exception exception) {
                 }

@@ -27,17 +27,22 @@ public final class WorldMartialArtsTournament implements Runnable {
     public Player npc;
     public int timeUp;
     public int timeDown;
-    public boolean competing;
+    public volatile boolean competing;
     public Player plWin;
     public Player plLose;
     public int typeEnd;
+    private final int gemReward;
+    private final int goldReward;
+    private long competitionStartedAt;
 
-    public WorldMartialArtsTournament(Player player_1, Player player_2, Zone zone) {
+    public WorldMartialArtsTournament(Player player_1, Player player_2, Zone zone, int gemReward, int goldReward) {
         this.player_1 = player_1;
         this.player_2 = player_2;
         this.zone = zone;
+        this.gemReward = Math.max(0, gemReward);
+        this.goldReward = Math.max(0, goldReward);
         this.timeUp = 0;
-        this.timeDown = 180;
+        this.timeDown = 0;
         this.competing = true;
         this.init();
     }
@@ -101,20 +106,36 @@ public final class WorldMartialArtsTournament implements Runnable {
                         Service.gI().sendPVP(player_1, player_2);
                         Service.gI().sendPVP(player_2, player_1);
                         new DHVT(player_1, player_2);
+                        competitionStartedAt = System.currentTimeMillis();
+                        timeDown = 180;
                     } catch (Exception e) {
                         leaveMap();
                     }
-                    timeDown = 181;
                 }
             }
             timeUp++;
-            leaveMap();
-        } else if (timeDown > 0) {
-            timeDown--;
-            fallOut();
-            die();
-            leaveMap();
-        } else {
+            if (competing) {
+                leaveMap();
+            }
+            return;
+        }
+
+        if (competitionStartedAt == 0) {
+            return;
+        }
+        long elapsedMillis = System.currentTimeMillis() - competitionStartedAt;
+        long remainingMillis = Math.max(0L, 180_000L - elapsedMillis);
+        timeDown = (int) ((remainingMillis + 999L) / 1000L);
+        fallOut();
+        if (!competing) {
+            return;
+        }
+        die();
+        if (!competing) {
+            return;
+        }
+        leaveMap();
+        if (competing && elapsedMillis >= 180_000L) {
             timeOut();
         }
     }
@@ -193,7 +214,11 @@ public final class WorldMartialArtsTournament implements Runnable {
         }
     }
 
-    public void finish() {
+    public synchronized void finish() {
+        if (!competing) {
+            return;
+        }
+        competing = false;
         try {
             thongBao();
             if (plWin != null) {       
@@ -222,16 +247,28 @@ public final class WorldMartialArtsTournament implements Runnable {
             // Xử lý thưởng cho người thắng
             Functions.sleep(250);
             if (plWin != null) {
-                int gem = WorldMartialArtsTournamentManager.gI().gem;
-                int gold = WorldMartialArtsTournamentManager.gI().gold;
-                if (gold > 0) {
-                    plWin.inventory.gold++;
-                    Service.gI().sendThongBao(plWin, "Bạn vừa nhận thưởng " + gold + " vàng");
-                } else {
-                    plWin.inventory.gem++;
-                    Service.gI().sendThongBao(plWin, "Bạn vừa nhận thưởng " + gem + " ngọc");
+                if (goldReward > 0) {
+                    long previousGold = plWin.inventory.gold;
+                    plWin.inventory.addGold(goldReward);
+                    long awardedGold = plWin.inventory.gold - previousGold;
+                    if (awardedGold > 0) {
+                        Service.gI().sendThongBao(plWin, "Bạn vừa nhận thưởng " + awardedGold + " vàng");
+                    } else {
+                        Service.gI().sendThongBao(plWin, "Vàng đã đạt giới hạn tối đa, không thể cộng thêm");
+                    }
+                } else if (gemReward > 0) {
+                    int previousGem = plWin.inventory.gem;
+                    plWin.inventory.gem = (int) Math.min(Integer.MAX_VALUE,
+                            (long) plWin.inventory.gem + gemReward);
+                    int awardedGem = plWin.inventory.gem - previousGem;
+                    if (awardedGem > 0) {
+                        Service.gI().sendThongBao(plWin, "Bạn vừa nhận thưởng " + awardedGem + " ngọc");
+                    } else {
+                        Service.gI().sendThongBao(plWin, "Ngọc đã đạt giới hạn tối đa, không thể cộng thêm");
+                    }
                 }
                 Service.gI().sendMoney(plWin);
+                // Quà rơi thêm của trận đấu, tách biệt với thưởng tiền/ngọc và thưởng vô địch.
                 Service.gI().dropAndPickItem(plWin, 190, Util.nextInt(10000, 1000000));
             }
 

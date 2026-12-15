@@ -522,17 +522,35 @@ public class InventoryService {
     }
 
     public void itemBodyToBox(Player player, int index) {
-        if (index < 0 || index >= player.inventory.itemsBody.size()) {
-            Item item = player.inventory.itemsBody.get(index);
-            if (item.isNotNullItem()) {
-                player.inventory.itemsBody.set(index, putItemBox(player, item));
-                sortItems(player.inventory.itemsBag);
-                sendItemBody(player);
-                sendItemBox(player);
-                Service.gI().point(player);
-                Service.gI().Send_Caitrang(player);
+        if (player == null || player.inventory == null || index < 0
+                || index >= player.inventory.itemsBody.size()) {
+            return;
+        }
+        Item item = player.inventory.itemsBody.get(index);
+        if (item == null || !item.isNotNullItem()) {
+            return;
+        }
+
+        int emptyBoxSlot = -1;
+        for (int i = 0; i < player.inventory.itemsBox.size(); i++) {
+            Item boxItem = player.inventory.itemsBox.get(i);
+            if (boxItem == null || !boxItem.isNotNullItem()) {
+                emptyBoxSlot = i;
+                break;
             }
         }
+        if (emptyBoxSlot < 0) {
+            Service.gI().sendThongBao(player, "Rương đồ của bạn đã đầy");
+            return;
+        }
+
+        player.inventory.itemsBox.set(emptyBoxSlot, item);
+        player.inventory.itemsBody.set(index, ItemService.gI().createItemNull());
+        sortItems(player.inventory.itemsBag);
+        sendItemBody(player);
+        sendItemBox(player);
+        Service.gI().point(player);
+        Service.gI().Send_Caitrang(player);
     }
 
     private void __________________Gửi_danh_sách_item_cho_người_chơi________() {

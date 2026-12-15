@@ -8,6 +8,8 @@ import utils.Util;
 
 public class VuaBachTuoc extends BigBoss {
 
+    private boolean deathNotified;
+
     public VuaBachTuoc(Mob mob) {
         super(mob);
     }
@@ -16,7 +18,12 @@ public class VuaBachTuoc extends BigBoss {
     public void update() {
         super.update();
         if (this.isDie()) {
-            Service.gI().sendBigBoss(this.zone, 7, 0, -1, -1);
+            if (!deathNotified) {
+                deathNotified = true;
+                Service.gI().sendBigBoss(this.zone, 7, 0, -1, -1);
+            }
+        } else {
+            deathNotified = false;
         }
     }
 

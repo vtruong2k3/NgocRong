@@ -550,7 +550,7 @@ public class ChangeMapService {
             }
         } catch (Exception e) {
         }
-        if (player.zone != null && player.zone.map.mapId == 126) {
+        if (player.zone != null) {
             player.zone.sendBigBoss(player);
         }
         if (player.zone != null && player.zone.map.mapId == (21 + player.gender)) {

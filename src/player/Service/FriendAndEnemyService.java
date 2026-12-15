@@ -288,22 +288,22 @@ public class FriendAndEnemyService {
     }
 
     public void addEnemy(Player player, Player enemy) {
-        boolean hadEnemy = false;
-        for (Enemy ene : player.enemies) {
-            if (ene.id == ene.id) {
-                hadEnemy = true;
+        if (player == null || enemy == null || player.id == enemy.id || player.enemies == null) {
+            return;
+        }
+        for (Enemy existingEnemy : player.enemies) {
+            if (existingEnemy != null && existingEnemy.id == (int) enemy.id) {
+                return;
             }
         }
-        if (!hadEnemy) {
-            Enemy e = new Enemy();
-            e.id = (int) enemy.id;
-            e.name = enemy.name;
-            e.power = enemy.nPoint.power;
-            e.head = enemy.getHead();
-            e.body = enemy.getBody();
-            e.leg = enemy.getLeg();
-            e.bag = (byte) enemy.getFlagBag();
-            player.enemies.add(e);
-        }
+        Enemy e = new Enemy();
+        e.id = (int) enemy.id;
+        e.name = enemy.name;
+        e.power = enemy.nPoint.power;
+        e.head = enemy.getHead();
+        e.body = enemy.getBody();
+        e.leg = enemy.getLeg();
+        e.bag = (byte) enemy.getFlagBag();
+        player.enemies.add(e);
     }
 }
