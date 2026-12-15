@@ -300,11 +300,10 @@ Các dòng dưới đây đã được xác nhận trực tiếp trong mã. Mộ
 
 ### P2-01 · Giftcode đúng hạn, đủ quà và không mất lượt
 
-- [ ] Chuẩn hóa 5 dòng sai định dạng trong [bộ dữ liệu cài mới](nro.sql#L1113). Trên DB có dữ liệu, chỉ chuyển bản ghi đã đối chiếu, giữ nguyên hạn, lượt còn lại và nội dung từng món. [Manager](src/server/Manager.java#L787) kiểm tra cấu trúc, ID mẫu, số lượng, option và cách xử lý ID lặp. Cô lập mã lỗi thay vì phát một gói quà trống.
-- [GiftCode.timeCode](src/player/system/GiftCode.java#L22) đang so ngày tạo với ngày hết hạn. So thời điểm hiện tại với hai mốc theo cùng múi giờ. Tại [GiftCodeManager](src/managers/GiftCodeManager.java#L24) và [GiftCodeService](src/services/GiftCodeService.java#L23), kiểm tra hạn, điều kiện dùng, vật phẩm, số ô và trần ví trước khi ghi nhận. Sao chép sâu từng option.
-- Lưu lượt còn lại, dấu đã nhận theo nhân vật và toàn bộ quà trong một giao dịch P0-06. Giữ ngữ nghĩa lượt không giới hạn nếu dữ liệu có quy ước `-1`. Đối chiếu danh sách mã đã nhận cũ trước khi dùng cơ chế ghi nhận mới.
-- `GiftCode.timeCode` so ngày tạo với ngày hết hạn nên gần như luôn trả `false`: mã hết hạn vẫn dùng được. `GiftCodeService` giới hạn vàng ở 2 tỷ trong khi `Inventory.LIMIT_GOLD` là 200 tỷ, nên người có hơn 2 tỷ vàng bị cắt xuống 2 tỷ khi nhập mã vàng. Gói mã mẫu tặng số lượng rất lớn (xem bảng đối chiếu), cần loại khỏi bản cài mới.
-- **Đạt khi** cả 6 dòng mẫu qua bộ kiểm tra JSON chuẩn sau sửa. Thử trước, đúng và sau hạn, hai người cùng nhận lượt cuối, túi đầy, lỗi DB, nhận lại và sửa option của người A. Người B không bị thay đổi, mã lỗi không tiêu lượt.
+- [ ] [Manager](src/server/Manager.java#L793) kiểm tra metadata, JSON, template, option, số lượng và ID quà trùng theo từng dòng; log và bỏ riêng dòng lỗi. DB cũ không tự migration. Bản cài mới bỏ sáu code mẫu có JSON lỗi/quà số lượng lớn.
+- [GiftCode.timeCode](src/player/system/GiftCode.java#L22) và service so thời gian hiện tại với `datecreate <= now < expired`. Chuẩn bị toàn bộ ví/túi trước khi ghi; kiểm tra giới hạn vàng 200 tỷ, ngọc/ngọc khóa 200 triệu và không cắt quà.
+- [GiftCodeDAO](src/database/GiftCodeDAO.java) khóa lịch sử nhân vật, cập nhật lượt có điều kiện trong cùng transaction với `data_inventory`, `items_bag` và `player.giftcode`. `count_left = -1` vẫn không giới hạn; RAM chỉ cập nhật sau commit. Mã chứa quà sai hoặc loại quà có side effect ngoài snapshot bị từ chối, không tiêu lượt.
+- **Đã triển khai, chờ kiểm thử và nghiệm thu:** trước/sát/đúng hạn, JSON hỏng, ID trùng, option sai, ví sát trần, túi đầy, nhận lặp, cạnh tranh lượt cuối, rollback DB và cô lập option. Chưa có DB/client tích hợp để xác nhận sau đăng nhập lại.
 
 ### P2-02 · Rồng Thần và điều ước trang ba
 

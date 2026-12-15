@@ -2,6 +2,8 @@
 
 Đọc [quy tắc dự án](../AGENTS.md) trước khi bắt đầu. [Kế hoạch P0–P2](../KE_HOACH_FIX_P0_P1_P2.md) chứa phạm vi và tiêu chí của từng mã. [Changelog](../CHANGELOG.md) ghi lịch sử các lượt làm việc.
 
+Xem [hướng dẫn vận hành giftcode](giftcode.md) để tạo mã, kiểm tra quà và xử lý an toàn dữ liệu cũ.
+
 ## Bắt đầu hoặc tiếp tục
 
 1. Tìm mã task trong kế hoạch, changelog và `docs/plans/`. Nếu chưa có mã, chọn một mã ngắn chưa dùng, ví dụ `DOC-02`.

@@ -4,6 +4,13 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 15/12/2026 · P2-01 · Giftcode đúng hạn, đủ quà và không mất lượt · Chờ DB/client tích hợp
+
+- Nạp từng giftcode độc lập và từ chối cấu hình JSON, template, option, ngày, số lượng hoặc ID trùng không hợp lệ. Thời gian nhận dùng `datecreate <= now < expired`; `count_left = -1` vẫn không giới hạn.
+- Chuẩn bị toàn bộ quà trước khi ghi. Lượt, ví, túi và lịch sử nhân vật dùng cùng transaction; RAM đổi sau commit. Vàng dùng trần 200 tỷ, ngọc/ngọc khóa 200 triệu; phần thưởng vượt trần hoặc thiếu chỗ bị từ chối nguyên gói.
+- Bỏ sáu giftcode mẫu có quà quá lớn/JSON sai khỏi `nro.sql`; không tự sửa DB cũ. Xem [hướng dẫn giftcode](docs/giftcode.md) và [plan P2-01](docs/plans/P2-01-giftcode.md).
+- `test/run-tests.ps1` đạt **1.019 assertions**; bỏ qua kiểm tra symlink trên Windows. JDBC giả lập kiểm tra rollback, code vô hạn, nhận lặp và hai người tranh lượt cuối. `build.bat` thành công trên bản sao tạm; JAR 1.465.541 byte. Chưa có DB/client tích hợp nên task vẫn chờ nghiệm thu.
+
 ### 15/12/2026 · DOC-01 · Quy trình làm task · Done
 
 - Thêm [quy tắc dự án](AGENTS.md), [mẫu plan](docs/plans/MAU.md) và [hướng dẫn](docs/README.md). Mỗi lượt làm việc đều phải cập nhật nhật ký, kể cả khi task còn mở.

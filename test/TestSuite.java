@@ -6,6 +6,7 @@ import data.JdbcExecutor;
 import data.JdbcTransaction;
 import database.ConsignShopDAO;
 import database.HistoryTransactionDAO;
+import database.GiftCodeDAO;
 import database.PlayerDAO;
 import database.SuperRankDAO;
 import java.sql.ResultSet;
@@ -24,6 +25,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -41,6 +43,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import item.Item;
 import map.ItemMap;
 import map.Zone;
@@ -53,6 +56,8 @@ import matches.ThachDau;
 import player.system.Template.ItemTemplate;
 import player.system.Template.ItemOptionTemplate;
 import player.Inventory;
+import player.system.GiftCode;
+import player.system.GiftCodeRewardPlan;
 import player.PointUpgradeCost;
 import services.func.Input;
 import services.func.LuckyRound;
@@ -75,6 +80,9 @@ public final class TestSuite {
             testShopCostPaymentConcurrency();
             testJdbcExecutor();
             testJdbcTransaction();
+            testGiftCodeRules();
+            testGiftCodeTransaction();
+            testGiftCodeLastUseConcurrency();
             testTradeSettlement();
             testTradeApproval();
             testTradePersistenceAtomicity();
@@ -378,6 +386,328 @@ public final class TestSuite {
         }
         check(rejectedNested, "transaction refuses a connection already in a transaction");
         check(!connectionClosed.get(), "transaction never closes caller connection");
+    }
+
+    private static void testGiftCodeRules() {
+        installDummyTemplates();
+        Timestamp created = new Timestamp(1_000L);
+        Timestamp expires = new Timestamp(2_000L);
+        GiftCode timeCode = new GiftCode();
+        timeCode.datecreate = created;
+        timeCode.dateexpired = expires;
+        check(!timeCode.isAvailableAt(999L), "giftcode is not active before its creation time");
+        check(timeCode.isAvailableAt(1_000L), "giftcode is active at its creation time");
+        check(timeCode.isAvailableAt(1_999L), "giftcode is active immediately before expiry");
+        check(!timeCode.isAvailableAt(2_000L), "giftcode expires at the expiry timestamp");
+
+        String itemReward = "[{\"id\":821,\"quantity\":2,\"options\":[{\"id\":30,\"param\":5}]}]";
+        GiftCode valid = Manager.parseGiftCode(1, "TEST", -1, created, expires, itemReward);
+        equal(-1, valid.countLeft, "unlimited giftcode sentinel remains unchanged");
+        equal(2, valid.detail.get(821).intValue(), "giftcode quantity is parsed");
+        Inventory inventory = new Inventory();
+        inventory.itemsBag.add(new Item());
+        equal(GiftCodeRewardPlan.Failure.NONE,
+                GiftCodeRewardPlan.prepare(valid, inventory).failure(),
+                "giftcode reward can be prepared without mutating inventory");
+
+        GiftCodeRewardPlan.PrepareResult prepared = GiftCodeRewardPlan.prepare(valid, inventory);
+        check(prepared.isSuccess(), "one empty slot accepts the prepared stackable reward");
+        check(!inventory.itemsBag.get(0).isNotNullItem(), "preparing a reward leaves live inventory unchanged");
+        valid.option.get(821).get(0).param = 77;
+        equal(5, prepared.plan().copyItemsBag().get(0).itemOptions.get(0).param,
+                "prepared item options are independent copies");
+
+        GiftCode goldReward = Manager.parseGiftCode(2, "GOLD", 1, created, expires,
+                "[{\"id\":-1,\"quantity\":5,\"options\":[]}] ");
+        Inventory goldInventory = new Inventory();
+        goldInventory.gold = 2_000_000_000L;
+        GiftCodeRewardPlan.PrepareResult goldPlan = GiftCodeRewardPlan.prepare(goldReward, goldInventory);
+        check(goldPlan.isSuccess(), "gold reward is no longer capped at two billion");
+        equal(2_000_000_005L, goldPlan.plan().gold, "gold reward adds to the current balance");
+
+        Inventory cappedGold = new Inventory();
+        cappedGold.gold = Inventory.LIMIT_GOLD - 1;
+        GiftCodeRewardPlan.PrepareResult overflow = GiftCodeRewardPlan.prepare(goldReward, cappedGold);
+        equal(GiftCodeRewardPlan.Failure.WALLET_LIMIT, overflow.failure(),
+                "wallet overflow rejects the whole giftcode before claim");
+
+        Inventory fullBag = new Inventory();
+        for (int i = 0; i < Inventory.MAX_ITEMS_BAG; i++) {
+            Item existing = new Item((short) 100);
+            existing.quantity = 1;
+            fullBag.itemsBag.add(existing);
+        }
+        GiftCode oneItem = Manager.parseGiftCode(3, "BAG", 1, created, expires,
+                "[{\"id\":100,\"quantity\":1,\"options\":[]}] ");
+        equal(GiftCodeRewardPlan.Failure.BAG_FULL,
+                GiftCodeRewardPlan.prepare(oneItem, fullBag).failure(),
+                "full bag rejects the entire giftcode");
+
+        throwsType(IllegalArgumentException.class,
+                () -> Manager.parseGiftCode(4, "BAD", 1, created, expires, "not-json"),
+                "malformed giftcode JSON is rejected");
+        throwsType(IllegalArgumentException.class,
+                () -> Manager.parseGiftCode(5, "DUP", 1, created, expires,
+                        "[{\"id\":100,\"quantity\":1,\"options\":[]},{\"id\":100,\"quantity\":1,\"options\":[]}]"),
+                "duplicate reward item IDs are rejected");
+        throwsType(IllegalArgumentException.class,
+                () -> Manager.parseGiftCode(6, "OPT", 1, created, expires,
+                        "[{\"id\":100,\"quantity\":1,\"options\":[{\"id\":999,\"param\":1}]}]"),
+                "unknown item options are rejected");
+        throwsType(IllegalArgumentException.class,
+                () -> Manager.parseGiftCode(7, "COUNT", 0, expires, created, itemReward),
+                "invalid metadata and reversed dates are rejected");
+    }
+
+    private static void testGiftCodeTransaction() throws Exception {
+        installDummyTemplates();
+        Timestamp created = new Timestamp(1_000L);
+        Timestamp expires = new Timestamp(2_000L);
+        GiftCode giftCode = Manager.parseGiftCode(9, "ATOMIC", 1, created, expires,
+                "[{\"id\":100,\"quantity\":1,\"options\":[]}] ");
+        Player player = new Player();
+        player.id = 44;
+        player.idMark.setLoadedAllDataPlayer(true);
+        player.inventory.itemsBag.add(new Item());
+        GiftCodeRewardPlan plan = GiftCodeRewardPlan.prepare(giftCode, player.inventory).plan();
+
+        AtomicBoolean autoCommit = new AtomicBoolean(true);
+        AtomicInteger updates = new AtomicInteger();
+        AtomicInteger commits = new AtomicInteger();
+        AtomicInteger rollbacks = new AtomicInteger();
+        List<String> sql = new ArrayList<>();
+        Connection successConnection = fakeGiftCodeConnection(autoCommit, updates, commits, rollbacks,
+                sql, "[]", 1, 0);
+        GiftCodeDAO.ClaimStatus result = JdbcTransaction.execute(successConnection,
+                transaction -> GiftCodeDAO.redeem(transaction, giftCode.id, giftCode.code, player, plan));
+        equal(GiftCodeDAO.ClaimStatus.SUCCESS, result, "giftcode reward and claim persist together");
+        equal(2, updates.get(), "redemption decrements giftcode and writes player snapshot");
+        equal(1, commits.get(), "giftcode claim commits once");
+        equal(0, rollbacks.get(), "successful giftcode claim does not roll back");
+        check(sql.get(1).contains("select count_left") && sql.get(1).contains("for update"),
+                "redemption locks and checks the current database count");
+        check(sql.get(3).contains("data_inventory = ?, items_bag = ?, giftcode = ?"),
+                "player balances, items and claim history share one update");
+
+        autoCommit.set(true);
+        updates.set(0);
+        commits.set(0);
+        rollbacks.set(0);
+        sql.clear();
+        Connection failedConnection = fakeGiftCodeConnection(autoCommit, updates, commits, rollbacks,
+                sql, "[]", 1, 2);
+        boolean failed = false;
+        try {
+            JdbcTransaction.execute(failedConnection,
+                    transaction -> GiftCodeDAO.redeem(transaction, giftCode.id, giftCode.code, player, plan));
+        } catch (SQLException expected) {
+            failed = true;
+        }
+        check(failed, "player persistence failure is returned to the transaction");
+        equal(1, rollbacks.get(), "player persistence failure rolls back the giftcode count");
+        equal(0, commits.get(), "failed claim is never committed");
+
+        autoCommit.set(true);
+        updates.set(0);
+        commits.set(0);
+        rollbacks.set(0);
+        Connection duplicateConnection = fakeGiftCodeConnection(autoCommit, updates, commits, rollbacks,
+                new ArrayList<>(), "[\"ATOMIC\"]", 1, 0);
+        GiftCodeDAO.ClaimStatus duplicate = JdbcTransaction.execute(duplicateConnection,
+                transaction -> GiftCodeDAO.redeem(transaction, giftCode.id, giftCode.code, player, plan));
+        equal(GiftCodeDAO.ClaimStatus.ALREADY_USED, duplicate,
+                "database claim history rejects a stale session repeat");
+        equal(0, updates.get(), "duplicate claim does not decrement giftcode count");
+
+        autoCommit.set(true);
+        updates.set(0);
+        commits.set(0);
+        rollbacks.set(0);
+        Connection soldOutConnection = fakeGiftCodeConnection(autoCommit, updates, commits, rollbacks,
+                new ArrayList<>(), "[]", 0, 0);
+        GiftCodeDAO.ClaimStatus soldOut = JdbcTransaction.execute(soldOutConnection,
+                transaction -> GiftCodeDAO.redeem(transaction, giftCode.id, giftCode.code, player, plan));
+        equal(GiftCodeDAO.ClaimStatus.SOLD_OUT, soldOut, "locked database count rejects a depleted code");
+        equal(0, updates.get(), "depleted code does not write player rewards");
+
+        autoCommit.set(true);
+        updates.set(0);
+        commits.set(0);
+        rollbacks.set(0);
+        Connection unlimitedConnection = fakeGiftCodeConnection(autoCommit, updates, commits, rollbacks,
+                new ArrayList<>(), "[]", -1, 0);
+        GiftCodeDAO.ClaimStatus unlimited = JdbcTransaction.execute(unlimitedConnection,
+                transaction -> GiftCodeDAO.redeem(transaction, giftCode.id, giftCode.code, player, plan));
+        equal(GiftCodeDAO.ClaimStatus.SUCCESS, unlimited, "unlimited giftcode remains redeemable");
+        equal(1, updates.get(), "unlimited giftcode writes player reward without changing its count");
+    }
+
+    private static void testGiftCodeLastUseConcurrency() throws InterruptedException {
+        installDummyTemplates();
+        Timestamp created = new Timestamp(1_000L);
+        Timestamp expires = new Timestamp(2_000L);
+        GiftCode giftCode = Manager.parseGiftCode(12, "LAST", 1, created, expires,
+                "[{\"id\":100,\"quantity\":1,\"options\":[]}] ");
+        AtomicInteger databaseCount = new AtomicInteger(1);
+        AtomicInteger playerWrites = new AtomicInteger();
+        AtomicInteger commits = new AtomicInteger();
+        AtomicInteger rollbacks = new AtomicInteger();
+        ReentrantLock giftCodeRow = new ReentrantLock();
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger successes = new AtomicInteger();
+        AtomicInteger soldOut = new AtomicInteger();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Runnable claim = () -> {
+            try {
+                Player player = new Player();
+                player.id = Thread.currentThread().getName().endsWith("1") ? 51 : 52;
+                player.idMark.setLoadedAllDataPlayer(true);
+                player.inventory.itemsBag.add(new Item());
+                GiftCodeRewardPlan plan = GiftCodeRewardPlan.prepare(giftCode, player.inventory).plan();
+                Connection connection = fakeConcurrentGiftCodeConnection(databaseCount, playerWrites,
+                        commits, rollbacks, giftCodeRow);
+                start.await();
+                GiftCodeDAO.ClaimStatus status = JdbcTransaction.execute(connection,
+                        transaction -> GiftCodeDAO.redeem(transaction, giftCode.id, giftCode.code, player, plan));
+                if (status == GiftCodeDAO.ClaimStatus.SUCCESS) {
+                    successes.incrementAndGet();
+                } else if (status == GiftCodeDAO.ClaimStatus.SOLD_OUT) {
+                    soldOut.incrementAndGet();
+                }
+            } catch (Throwable e) {
+                failure.compareAndSet(null, e);
+            }
+        };
+        Thread first = new Thread(claim, "giftcode-claim-1");
+        Thread second = new Thread(claim, "giftcode-claim-2");
+        first.start();
+        second.start();
+        start.countDown();
+        first.join();
+        second.join();
+
+        check(failure.get() == null, "concurrent giftcode claims finish without exceptions");
+        equal(1, successes.get(), "only one player receives the final giftcode use");
+        equal(1, soldOut.get(), "the competing claim observes the depleted count");
+        equal(0, databaseCount.get(), "final-use claim decrements the count exactly once");
+        equal(1, playerWrites.get(), "only the winning player receives a persisted reward");
+        equal(2, commits.get(), "success and sold-out checks complete their transactions");
+        equal(0, rollbacks.get(), "expected sold-out result does not require rollback");
+    }
+
+    private static Connection fakeGiftCodeConnection(AtomicBoolean autoCommit, AtomicInteger updates,
+            AtomicInteger commits, AtomicInteger rollbacks, List<String> sql, String history,
+            int databaseCount, int failAtUpdate) {
+        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (connectionProxy, method, args) -> switch (method.getName()) {
+                    case "getAutoCommit" -> autoCommit.get();
+                    case "setAutoCommit" -> {
+                        autoCommit.set((Boolean) args[0]);
+                        yield null;
+                    }
+                    case "prepareStatement" -> {
+                        String query = (String) args[0];
+                        sql.add(query);
+                        yield Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
+                                new Class<?>[]{PreparedStatement.class}, (statementProxy, statementMethod, statementArgs) -> switch (statementMethod.getName()) {
+                                    case "setLong", "setInt", "setObject" -> null;
+                                    case "executeQuery" -> {
+                                        AtomicBoolean returned = new AtomicBoolean();
+                                        yield Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
+                                                new Class<?>[]{ResultSet.class}, (resultProxy, resultMethod, resultArgs) -> switch (resultMethod.getName()) {
+                                                    case "next" -> !returned.getAndSet(true);
+                                                    case "getString" -> history;
+                                                    case "getInt" -> databaseCount;
+                                                    case "close" -> null;
+                                                    default -> defaultValue(resultMethod.getReturnType());
+                                                });
+                                    }
+                                    case "executeUpdate" -> {
+                                        int updateNumber = updates.incrementAndGet();
+                                        if (updateNumber == failAtUpdate) {
+                                            throw new SQLException("simulated giftcode write failure " + updateNumber);
+                                        }
+                                        yield 1;
+                                    }
+                                    case "close" -> null;
+                                    default -> defaultValue(statementMethod.getReturnType());
+                                });
+                    }
+                    case "commit" -> {
+                        commits.incrementAndGet();
+                        yield null;
+                    }
+                    case "rollback" -> {
+                        rollbacks.incrementAndGet();
+                        yield null;
+                    }
+                    case "close" -> null;
+                    default -> defaultValue(method.getReturnType());
+                });
+    }
+
+    private static Connection fakeConcurrentGiftCodeConnection(AtomicInteger databaseCount,
+            AtomicInteger playerWrites, AtomicInteger commits, AtomicInteger rollbacks,
+            ReentrantLock giftCodeRow) {
+        AtomicBoolean autoCommit = new AtomicBoolean(true);
+        AtomicBoolean holdsGiftCodeRow = new AtomicBoolean();
+        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (connectionProxy, method, args) -> switch (method.getName()) {
+                    case "getAutoCommit" -> autoCommit.get();
+                    case "setAutoCommit" -> {
+                        autoCommit.set((Boolean) args[0]);
+                        yield null;
+                    }
+                    case "prepareStatement" -> {
+                        String query = (String) args[0];
+                        yield Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
+                                new Class<?>[]{PreparedStatement.class}, (statementProxy, statementMethod, statementArgs) -> switch (statementMethod.getName()) {
+                                    case "setLong", "setInt", "setObject" -> null;
+                                    case "executeQuery" -> {
+                                        boolean countQuery = query.contains("select count_left");
+                                        if (countQuery) {
+                                            giftCodeRow.lock();
+                                            holdsGiftCodeRow.set(true);
+                                        }
+                                        AtomicBoolean returned = new AtomicBoolean();
+                                        yield Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
+                                                new Class<?>[]{ResultSet.class}, (resultProxy, resultMethod, resultArgs) -> switch (resultMethod.getName()) {
+                                                    case "next" -> !returned.getAndSet(true);
+                                                    case "getString" -> "[]";
+                                                    case "getInt" -> databaseCount.get();
+                                                    case "close" -> null;
+                                                    default -> defaultValue(resultMethod.getReturnType());
+                                                });
+                                    }
+                                    case "executeUpdate" -> {
+                                        if (query.startsWith("update giftcode")) {
+                                            int before = databaseCount.getAndUpdate(value -> value > 0 ? value - 1 : value);
+                                            yield before > 0 ? 1 : 0;
+                                        }
+                                        if (query.startsWith("update player")) {
+                                            playerWrites.incrementAndGet();
+                                            yield 1;
+                                        }
+                                        yield 0;
+                                    }
+                                    case "close" -> null;
+                                    default -> defaultValue(statementMethod.getReturnType());
+                                });
+                    }
+                    case "commit", "rollback" -> {
+                        if (method.getName().equals("commit")) {
+                            commits.incrementAndGet();
+                        } else {
+                            rollbacks.incrementAndGet();
+                        }
+                        if (holdsGiftCodeRow.compareAndSet(true, false)) {
+                            giftCodeRow.unlock();
+                        }
+                        yield null;
+                    }
+                    case "close" -> null;
+                    default -> defaultValue(method.getReturnType());
+                });
     }
 
     private static Connection fakeTransactionConnection(AtomicBoolean autoCommit,

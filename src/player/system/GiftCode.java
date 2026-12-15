@@ -20,6 +20,11 @@ public class GiftCode {
     }
 
     public boolean timeCode() {
-        return this.datecreate.getTime() > this.dateexpired.getTime();
+        return !isAvailableAt(System.currentTimeMillis());
+    }
+
+    public boolean isAvailableAt(long nowMillis) {
+        return datecreate != null && dateexpired != null
+                && datecreate.getTime() <= nowMillis && nowMillis < dateexpired.getTime();
     }
 }

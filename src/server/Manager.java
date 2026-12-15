@@ -23,6 +23,7 @@ import clan.ClanMember;
 import static data.DataGame.MAP_MOUNT_NUM;
 
 import player.system.GiftCode;
+import player.system.GiftCodeRewardPlan;
 import managers.GiftCodeManager;
 import intrinsic.Intrinsic;
 import item.Item;
@@ -793,41 +794,15 @@ public final class Manager {
             ps = ConnectionDatabase.prepareStatement("SELECT * FROM giftcode");
             rs = ps.executeQuery();
             while (rs.next()) {
-                GiftCode giftcode = new GiftCode();
-                giftcode.code = rs.getString("code");
-                giftcode.id = rs.getInt("id");
-                giftcode.countLeft = rs.getInt("count_left");
-                if (giftcode.countLeft == -1) {
-                    giftcode.countLeft = 999999999;
+                int rowId = rs.getInt("id");
+                try {
+                    GiftCode giftcode = parseGiftCode(rowId, rs.getString("code"), rs.getInt("count_left"),
+                            rs.getTimestamp("datecreate"), rs.getTimestamp("expired"), rs.getString("detail"));
+                    GiftCodeManager.gI().addGiftCode(giftcode);
+                } catch (Exception invalidGiftCode) {
+                    Logger.logException(Manager.class, invalidGiftCode,
+                            "Giftcode row " + rowId + " skipped because its configuration is invalid");
                 }
-                giftcode.datecreate = rs.getTimestamp("datecreate");
-                giftcode.dateexpired = rs.getTimestamp("expired");
-                JSONArray jar = (JSONArray) JSONValue.parse(rs.getString("detail"));
-                if (jar != null) {
-                    for (int i = 0; i < jar.size(); ++i) {
-                        JSONObject jsonObj = (JSONObject) jar.get(i);
-
-                        int id = Integer.parseInt(jsonObj.get("id").toString());
-                        int quantity = Integer.parseInt(jsonObj.get("quantity").toString());
-
-                        JSONArray option = (JSONArray) jsonObj.get("options");
-                        ArrayList<ItemOption> optionList = new ArrayList<>();
-
-                        if (option != null) {
-                            for (int u = 0; u < option.size(); u++) {
-                                JSONObject jsonobject = (JSONObject) option.get(u);
-                                int optionId = Integer.parseInt(jsonobject.get("id").toString());
-                                int param = Integer.parseInt(jsonobject.get("param").toString());
-                                optionList.add(new Item.ItemOption(optionId, param));
-                            }
-                        }
-
-                        giftcode.option.put(id, optionList);
-                        giftcode.detail.put(id, quantity);
-                    }
-                }
-
-                GiftCodeManager.gI().listGiftCode.add(giftcode);
             }
             Logger.success("Successfully loaded giftcode (" + GiftCodeManager.gI().listGiftCode.size() + ")\n");
 
@@ -849,6 +824,93 @@ public final class Manager {
 
         Logger.log(Logger.PURPLE, "Total database loading time: " + (System.currentTimeMillis() - st) + " (ms)\n");
 
+    }
+
+    public static GiftCode parseGiftCode(int id, String code, int countLeft,
+            java.sql.Timestamp dateCreate, java.sql.Timestamp dateExpired, String detailJson) {
+        if (id <= 0 || code == null || code.isBlank() || countLeft < -1
+                || dateCreate == null || dateExpired == null
+                || dateCreate.getTime() >= dateExpired.getTime()) {
+            throw new IllegalArgumentException("invalid giftcode metadata");
+        }
+        Object parsed = JSONValue.parse(detailJson);
+        if (!(parsed instanceof JSONArray rewards) || rewards.isEmpty()) {
+            throw new IllegalArgumentException("giftcode rewards must be a non-empty JSON array");
+        }
+
+        GiftCode giftCode = new GiftCode();
+        giftCode.id = id;
+        giftCode.code = code;
+        giftCode.countLeft = countLeft;
+        giftCode.datecreate = dateCreate;
+        giftCode.dateexpired = dateExpired;
+        for (Object rewardObject : rewards) {
+            if (!(rewardObject instanceof JSONObject reward)) {
+                throw new IllegalArgumentException("giftcode reward must be a JSON object");
+            }
+            int itemId = parseGiftCodeInt(reward.get("id"));
+            int quantity = parseGiftCodeInt(reward.get("quantity"));
+            if (quantity <= 0 || giftCode.detail.containsKey(itemId)) {
+                throw new IllegalArgumentException("giftcode item ID is duplicated or quantity is invalid");
+            }
+
+            if (itemId >= 0) {
+                if (itemId > Short.MAX_VALUE || itemId >= ITEM_TEMPLATES.size()) {
+                    throw new IllegalArgumentException("giftcode item template does not exist");
+                }
+                ItemTemplate template = ITEM_TEMPLATES.get(itemId);
+                if (template == null || template.id != itemId
+                        || !GiftCodeRewardPlan.isSupportedItem(itemId, template.type)) {
+                    throw new IllegalArgumentException("giftcode item is unsupported");
+                }
+            } else if (itemId != -1 && itemId != -2 && itemId != -3) {
+                throw new IllegalArgumentException("unknown giftcode currency ID");
+            }
+
+            Object rawOptions = reward.get("options");
+            if (!(rawOptions instanceof JSONArray options)) {
+                throw new IllegalArgumentException("giftcode options must be a JSON array");
+            }
+            if (itemId < 0 && !options.isEmpty()) {
+                throw new IllegalArgumentException("currency rewards cannot contain item options");
+            }
+            if (itemId >= 0) {
+                byte itemType = ITEM_TEMPLATES.get(itemId).type;
+                if ((itemType == 9 || itemType == 10 || itemType == 34) && !options.isEmpty()) {
+                    throw new IllegalArgumentException("wallet rewards cannot contain item options");
+                }
+            }
+            ArrayList<ItemOption> optionList = new ArrayList<>();
+            for (Object optionObject : options) {
+                if (!(optionObject instanceof JSONObject option)) {
+                    throw new IllegalArgumentException("giftcode option must be a JSON object");
+                }
+                int optionId = parseGiftCodeInt(option.get("id"));
+                int param = parseGiftCodeInt(option.get("param"));
+                if (optionId < 0 || optionId >= ITEM_OPTION_TEMPLATES.size() || param < 0) {
+                    throw new IllegalArgumentException("giftcode option is outside supported bounds");
+                }
+                ItemOptionTemplate optionTemplate = ITEM_OPTION_TEMPLATES.get(optionId);
+                if (optionTemplate == null || optionTemplate.id != optionId) {
+                    throw new IllegalArgumentException("giftcode option template does not exist");
+                }
+                optionList.add(new ItemOption(optionTemplate, param));
+            }
+            giftCode.detail.put(itemId, quantity);
+            giftCode.option.put(itemId, optionList);
+        }
+        return giftCode;
+    }
+
+    private static int parseGiftCodeInt(Object value) {
+        if (value == null) {
+            throw new IllegalArgumentException("giftcode integer field is missing");
+        }
+        try {
+            return Integer.parseInt(value.toString());
+        } catch (NumberFormatException invalidNumber) {
+            throw new IllegalArgumentException("giftcode integer field is invalid", invalidNumber);
+        }
     }
 
     public void loadProperties() throws IOException {

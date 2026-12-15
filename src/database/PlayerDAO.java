@@ -14,6 +14,7 @@ import player.Friend;
 import player.Fusion;
 import player.Inventory;
 import player.Player;
+import player.system.GiftCodeRewardPlan;
 import skill.Skill;
 import map.Service.MapService;
 import utils.Logger;
@@ -1097,6 +1098,77 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
         JdbcExecutor.executeUpdate(con,
                 "update player set data_inventory = ?, items_bag = ? where id = ?",
                 inventoryData.toJSONString(), bagData.toJSONString(), player.id);
+    }
+
+    /** Persists a prepared giftcode wallet, bag and claim history in the caller's transaction. */
+    public static void updateGiftCodeClaim(Connection con, Player player, GiftCodeRewardPlan plan,
+            List<String> claimedCodes) throws Exception {
+        if (con == null || player == null || plan == null || player.inventory == null
+                || player.idMark == null || !player.idMark.isLoadedAllDataPlayer()
+                || claimedCodes == null || player.inventory.itemsBag == null
+                || player.inventory.coupon < 0 || player.inventory.event < 0
+                || plan.gold < 0 || plan.gold > Inventory.LIMIT_GOLD
+                || plan.gem < 0 || plan.gem > GiftCodeRewardPlan.LIMIT_GEM
+                || plan.ruby < 0 || plan.ruby > GiftCodeRewardPlan.LIMIT_RUBY) {
+            throw new IllegalArgumentException("invalid giftcode claim snapshot");
+        }
+        if (con.getAutoCommit()) {
+            throw new SQLException("giftcode claim must share a transaction");
+        }
+        List<Item> itemsBag = plan.copyItemsBag();
+        if (itemsBag.size() != player.inventory.itemsBag.size()) {
+            throw new IllegalArgumentException("giftcode claim cannot change the bag slot count");
+        }
+
+        JSONArray inventoryData = new JSONArray();
+        inventoryData.add(plan.gold);
+        inventoryData.add(plan.gem);
+        inventoryData.add(plan.ruby);
+        inventoryData.add(player.inventory.coupon);
+        inventoryData.add(player.inventory.event);
+
+        JSONArray bagData = new JSONArray();
+        for (Item item : itemsBag) {
+            JSONArray itemData = new JSONArray();
+            if (item != null && item.isNotNullItem()) {
+                if (item.quantity <= 0 || item.itemOptions == null) {
+                    throw new IllegalArgumentException("invalid item in giftcode claim snapshot");
+                }
+                itemData.add(item.template.id);
+                itemData.add(item.quantity);
+                JSONArray serializedOptions = new JSONArray();
+                for (Item.ItemOption option : item.itemOptions) {
+                    if (option == null || option.optionTemplate == null) {
+                        throw new IllegalArgumentException("invalid item option in giftcode claim snapshot");
+                    }
+                    JSONArray optionData = new JSONArray();
+                    optionData.add(option.optionTemplate.id);
+                    optionData.add(option.param);
+                    serializedOptions.add(optionData.toJSONString());
+                }
+                itemData.add(serializedOptions.toJSONString());
+            } else {
+                itemData.add(-1);
+                itemData.add(0);
+                itemData.add("[]");
+            }
+            itemData.add(item == null ? 0L : item.createTime);
+            bagData.add(itemData.toJSONString());
+        }
+
+        JSONArray claimData = new JSONArray();
+        for (String code : claimedCodes) {
+            if (code == null || code.isBlank()) {
+                throw new IllegalArgumentException("invalid giftcode claim history");
+            }
+            claimData.add(code);
+        }
+        int updated = JdbcExecutor.executeUpdate(con,
+                "update player set data_inventory = ?, items_bag = ?, giftcode = ? where id = ?",
+                inventoryData.toJSONString(), bagData.toJSONString(), claimData.toJSONString(), player.id);
+        if (updated != 1) {
+            throw new SQLException("giftcode claim did not update exactly one player");
+        }
     }
 
     public static boolean checkLogout(Connection con, Player player) {
