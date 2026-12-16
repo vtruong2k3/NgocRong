@@ -13,10 +13,10 @@ import player.Player;
 import map.Service.ChangeMapService;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import lombok.Data;
 import map.ItemMap;
 import server.Maintenance;
+import server.TaskScheduler;
 import map.Service.ItemMapService;
 import services.ItemTimeService;
 import map.Service.MapService;
@@ -44,10 +44,23 @@ public class RedRibbonHQ implements Runnable {
     public long lastTimePick;
     public boolean winDT;
     public List<Boss> bosses = new ArrayList<>();
+    private transient TaskScheduler.LoopHandle updateTask;
 
     public RedRibbonHQ(int id) {
         this.id = id;
         this.zones = new ArrayList<>();
+    }
+
+    private synchronized void startUpdateLoop() {
+        stopUpdateLoop();
+        this.updateTask = TaskScheduler.DEFAULT.scheduleLoop(() -> !Maintenance.isRunning && this.isOpened, this::update, 150L);
+    }
+
+    private synchronized void stopUpdateLoop() {
+        if (this.updateTask != null) {
+            this.updateTask.cancel();
+            this.updateTask = null;
+        }
     }
 
     public void addZone(Zone zone) {
@@ -65,14 +78,8 @@ public class RedRibbonHQ implements Runnable {
 
     @Override
     public void run() {
-        while (!Maintenance.isRunning && isOpened) {
-            try {
-                long startTime = System.currentTimeMillis();
-                update();
-                Functions.sleep(Math.max(150 - (System.currentTimeMillis() - startTime), 10));
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        if (!Maintenance.isRunning && isOpened) {
+            update();
         }
     }
 
@@ -115,7 +122,7 @@ public class RedRibbonHQ implements Runnable {
         ChangeMapService.gI().changeMapInYard(player, 53, -1, 60);
     }
 
-    private void init() {
+    public void init() {
         long totalDamage = 0;
         long totalHp = 0;
 
@@ -206,7 +213,7 @@ public class RedRibbonHQ implements Runnable {
                 }
             }
         }
-        Executors.newSingleThreadExecutor().submit(this, "Doanh Trại: " + this.clan.name);
+        startUpdateLoop();
     }
 
     public void update() {
@@ -409,8 +416,11 @@ public class RedRibbonHQ implements Runnable {
 
     }
 
-    private void dispose() {
-        this.removeTextDoanhTrai();
+    public void dispose() {
+        stopUpdateLoop();
+        if (this.clan != null) {
+            this.removeTextDoanhTrai();
+        }
         // remove bosses
         for (Boss boss : bosses) {
             if (!boss.isDie()) {
@@ -428,9 +438,11 @@ public class RedRibbonHQ implements Runnable {
         this.bosses.clear();
         this.winDT = false;
         this.isOpened = false;
-        this.clan.haveGoneDoanhTrai = true;
-        this.clan.doanhTrai = null;
-        this.clan = null;
+        if (this.clan != null) {
+            this.clan.haveGoneDoanhTrai = true;
+            this.clan.doanhTrai = null;
+            this.clan = null;
+        }
         this.isTimePicking = false;
     }
 }

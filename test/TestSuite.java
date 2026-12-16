@@ -108,6 +108,7 @@ import map.Service.ChangeMapService;
 import map.Service.ItemMapService;
 import map.Service.NpcManager;
 import matches.PVPService;
+import matches.TraThu;
 import matches.TYPE_LOSE_PVP;
 import matches.ThachDau;
 import player.system.Template.ItemTemplate;
@@ -133,6 +134,7 @@ import server.ServerAdminControl.ServerStatusSnapshot;
 import server.ServerControlFrame;
 import server.ShutdownCoordinator;
 import server.ShutdownCoordinator.ShutdownReport;
+import server.TaskScheduler;
 import services.func.Trade;
 import services.func.TransactionService;
 import shop.ShopCostPayment;
@@ -185,6 +187,7 @@ public final class TestSuite {
             testLuckyRoundRewardTableSelection();
             testPlayerUpdateSingleOwnerAndNoLeak();
             testChibiUpdateTypesAndIsolation();
+            testTaskSchedulerAndLifecycle();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -4609,7 +4612,193 @@ public final class TestSuite {
         check(player.nPoint.hp <= player.nPoint.hpMax, "Expired Chibi Type 3 clamps HP within restored hpMax");
         equal((long) baseHpMax, (long) player.nPoint.hp, "Expired full-HP Chibi Type 3 sets HP to restored baseHpMax");
         } finally {
+            for (dungeon.BlackBallWar bbw : services.dungeon.BlackBallWarService.gI().blackBallWars) {
+                bbw.stop();
+            }
+            services.dungeon.BlackBallWarService.gI().blackBallWars.clear();
             Manager.ITEM_TEMPLATES.clear();
+        }
+    }
+
+    private static void testTaskSchedulerAndLifecycle() throws Exception {
+        // 1. 100 open/close cycles, one-shot timeouts, and bounded fileLog queue on isolated scheduler
+        TaskScheduler local = new TaskScheduler(2, 2, 2);
+        Path probeLog = Path.of("log", "qa_p104_probe_log.txt");
+        try {
+            CountDownLatch warmup = new CountDownLatch(1);
+            local.scheduleOnce(warmup::countDown, 0L);
+            check(warmup.await(2, TimeUnit.SECONDS), "Warmup task completes");
+            int baseThreads = Thread.activeCount();
+
+            AtomicInteger oneShotRuns = new AtomicInteger(0);
+            for (int cycle = 0; cycle < 100; cycle++) {
+                AtomicBoolean open = new AtomicBoolean(true);
+                TaskScheduler.LoopHandle handle = local.scheduleLoop(open::get, () -> { }, 20L);
+                open.set(false);
+                handle.cancel();
+                local.scheduleOnce(oneShotRuns::incrementAndGet, 1L);
+            }
+            long deadline = System.currentTimeMillis() + 3000L;
+            while (oneShotRuns.get() < 100 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(15L);
+            }
+            equal(100L, oneShotRuns.get(), "All 100 scheduled one-shot tasks complete");
+            equal(0L, local.stats().activeLoops(), "Zero leaked loop handles across 100 open/close cycles");
+            check(Thread.activeCount() <= baseThreads + 4,
+                    "Thread count remains bounded across 100 cycles: base=" + baseThreads + ", now=" + Thread.activeCount());
+
+            // 2. Effect renewal test: stale expiration at 120ms must NOT cancel renewed effect at +240ms
+            AtomicInteger staleRemovals = new AtomicInteger(0);
+            AtomicInteger renewedRemovals = new AtomicInteger(0);
+            CountDownLatch renewedLatch = new CountDownLatch(1);
+            local.scheduleKeyedOnce("effect:1:99", staleRemovals::incrementAndGet, 100L);
+            Thread.sleep(30L);
+            local.scheduleKeyedOnce("effect:1:99", () -> {
+                renewedRemovals.incrementAndGet();
+                renewedLatch.countDown();
+            }, 220L);
+            Thread.sleep(120L); // Well past original 100ms, before renewed 220ms
+            equal(0L, staleRemovals.get(), "Stale effect expiration suppressed after renewal");
+            equal(0L, renewedRemovals.get(), "Renewed effect stays active before its new deadline");
+            check(renewedLatch.await(2, TimeUnit.SECONDS), "Renewed effect runs at updated time");
+            equal(0L, staleRemovals.get(), "Stale timer never runs");
+            equal(1L, renewedRemovals.get(), "Renewed expiration runs strictly once");
+            equal(0L, local.stats().activeKeyedTasks(), "Keyed effect map cleaned after execution");
+
+            // 3. Error isolation: exception in one loop does not stop another healthy loop
+            AtomicBoolean runFaulty = new AtomicBoolean(true);
+            AtomicInteger faultyCount = new AtomicInteger(0);
+            TaskScheduler.LoopHandle faultyHandle = local.scheduleLoop(runFaulty::get, () -> {
+                if (faultyCount.incrementAndGet() == 1) {
+                    throw new RuntimeException("simulated loop tick error");
+                }
+            }, 15L);
+            CountDownLatch healthyDone = new CountDownLatch(1);
+            AtomicInteger healthyCount = new AtomicInteger(0);
+            AtomicBoolean runHealthy = new AtomicBoolean(true);
+            TaskScheduler.LoopHandle healthyHandle = local.scheduleLoop(runHealthy::get, () -> {
+                if (healthyCount.incrementAndGet() >= 3) {
+                    runHealthy.set(false);
+                    healthyDone.countDown();
+                }
+            }, 15L);
+            check(healthyDone.await(2, TimeUnit.SECONDS), "Healthy periodic task completes despite error in sibling task");
+            runFaulty.set(false);
+            faultyHandle.cancel();
+            healthyHandle.cancel();
+            check(local.stats().taskErrors() >= 1L, "TaskScheduler logs & counts uncaught task exception");
+
+            // 4. Bounded file-log queue enforces max capacity when worker is backed up
+            CountDownLatch gateStarted = new CountDownLatch(1);
+            CountDownLatch releaseGate = new CountDownLatch(1);
+            local.submitFileLog(() -> {
+                gateStarted.countDown();
+                try {
+                    releaseGate.await(2, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            check(gateStarted.await(2, TimeUnit.SECONDS), "Log worker picked up blocking probe task");
+            int accepted = 0;
+            for (int i = 0; i < 8; i++) {
+                if (local.submitFileLog(() -> { })) {
+                    accepted++;
+                }
+            }
+            releaseGate.countDown();
+            check(accepted <= 2, "Bounded file-log queue caps queued tasks to capacity=2: accepted=" + accepted);
+            check(local.stats().droppedFileLogs() >= 6L, "Overflow file logs dropped & counted without spawning threads");
+
+            // 5. Real runtime integrations: TraThu cancel before 3s, 6 dungeons start/dispose, Service keyed effect, Logger.fileLog
+            int defaultLoopsBefore = TaskScheduler.DEFAULT.stats().activeLoops();
+
+            dungeon.BlackBallWar bbw = new dungeon.BlackBallWar(new Zone(
+                    new map.Map(85, "BBWTick", (byte) 0, (byte) 1, (byte) 1, (byte) ConstMap.MAP_BLACK_BALL_WAR, (byte) 0,
+                            new int[1][1], new int[0], 0, 15, new ArrayList<>()), 0, 15));
+            dungeon.MajinBuu14H mb14 = new dungeon.MajinBuu14H(99);
+            check(TaskScheduler.DEFAULT.stats().activeLoops() >= defaultLoopsBefore + 2,
+                    "BlackBallWar and MajinBuu14H register periodic loops on TaskScheduler.DEFAULT");
+            bbw.stop();
+            mb14.stop();
+            equal((long) defaultLoopsBefore, (long) TaskScheduler.DEFAULT.stats().activeLoops(),
+                    "Stopping BlackBallWar and MajinBuu14H cancels their scheduled handles cleanly");
+
+            Clan dummyClan = new Clan();
+            dummyClan.id = 9901;
+            dummyClan.name = "P104Clan";
+
+            dungeon.DestronGas gas = new dungeon.DestronGas(99);
+            gas.clan = dummyClan;
+            gas.isOpened = true;
+            gas.init();
+
+            dungeon.SnakeWay snake = new dungeon.SnakeWay(99);
+            snake.clan = dummyClan;
+            snake.isOpened = true;
+            snake.init();
+
+            dungeon.TreasureUnderSea bdkb = new dungeon.TreasureUnderSea(99);
+            bdkb.clan = dummyClan;
+            bdkb.isOpened = true;
+            bdkb.init();
+
+            dungeon.RedRibbonHQ dt = new dungeon.RedRibbonHQ(99);
+            dt.setClan(dummyClan);
+            dt.isOpened = true;
+            dt.init();
+
+            equal((long) (defaultLoopsBefore + 4), (long) TaskScheduler.DEFAULT.stats().activeLoops(),
+                    "4 opened clan dungeons attach 4 shared LoopHandles instead of spawning 4 ExecutorServices");
+            gas.dispose();
+            gas.dispose(); // Double dispose must be safe without NPE when clan == null
+            snake.dispose();
+            snake.dispose();
+            bdkb.dispose();
+            bdkb.dispose();
+            dt.dispose();
+            dt.dispose();
+            equal((long) defaultLoopsBefore, (long) TaskScheduler.DEFAULT.stats().activeLoops(),
+                    "Disposing all 4 dungeons cancels all handles without leaving orphans");
+
+            Player p1 = new Player();
+            p1.id = 9961L;
+            p1.name = "TraThu1";
+            Player p2 = new Player();
+            p2.id = 9962L;
+            p2.name = "TraThu2";
+            p2.zone = bbw.getZone();
+            p1.zone = bbw.getZone();
+            TraThu trathu = new TraThu(p1, p2);
+            trathu.dispose();
+            check(!trathu.started, "Cancelled TraThu before 3s never enters started PK state");
+
+            services.Service.gI().NguyenTanTai_LogicEffect(p1, 505, 1, 1, 1, 1, 5000);
+            services.Service.gI().NguyenTanTai_LogicEffect(p1, 505, 1, 1, 1, 1, 5000);
+            equal(1L, (long) TaskScheduler.DEFAULT.stats().activeKeyedTasks(),
+                    "Renewing NguyenTanTai_LogicEffect replaces single keyed timer instead of stacking leaks");
+            check(TaskScheduler.DEFAULT.cancelKey("char-effect:" + p1.id + ":505"), "Effect timer can be cancelled cleanly");
+
+            CountDownLatch utilTimeoutLatch = new CountDownLatch(1);
+            utils.Util.setTimeout(utilTimeoutLatch::countDown, 10);
+            check(utilTimeoutLatch.await(2, TimeUnit.SECONDS), "Util.setTimeout runs cleanly via TaskScheduler");
+
+            utils.Logger.fileLog("qa_p104_probe", "lifecycle check");
+            long logDeadline = System.currentTimeMillis() + 2000L;
+            while (!Files.exists(probeLog) && System.currentTimeMillis() < logDeadline) {
+                Thread.sleep(15L);
+            }
+            check(Files.exists(probeLog), "Logger.fileLog writes asynchronously through bounded log worker");
+        } finally {
+            local.shutdown();
+            Files.deleteIfExists(probeLog);
+            if (Files.isDirectory(Path.of("log"))) {
+                try (var stream = Files.list(Path.of("log"))) {
+                    if (stream.findAny().isEmpty()) {
+                        Files.deleteIfExists(Path.of("log"));
+                    }
+                }
+            }
         }
     }
 

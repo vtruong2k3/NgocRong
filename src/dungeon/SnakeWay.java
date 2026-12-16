@@ -17,9 +17,9 @@ import utils.Util;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import lombok.Data;
 import server.Maintenance;
+import server.TaskScheduler;
 import map.Service.ItemMapService;
 import utils.TimeUtil;
 
@@ -43,6 +43,7 @@ public class SnakeWay implements Runnable {
     public List<Boss> bosses = new ArrayList<>();
     public boolean endCDRD;
     public boolean allMobsDead;
+    private transient TaskScheduler.LoopHandle updateTask;
 
     public void addZone(Zone zone) {
         this.zones.add(zone);
@@ -53,16 +54,22 @@ public class SnakeWay implements Runnable {
         this.zones = new ArrayList<>();
     }
 
+    private synchronized void startUpdateLoop() {
+        stopUpdateLoop();
+        this.updateTask = TaskScheduler.DEFAULT.scheduleLoop(() -> !Maintenance.isRunning && this.isOpened, this::update, 150L);
+    }
+
+    private synchronized void stopUpdateLoop() {
+        if (this.updateTask != null) {
+            this.updateTask.cancel();
+            this.updateTask = null;
+        }
+    }
+
     @Override
     public void run() {
-        while (!Maintenance.isRunning && isOpened) {
-            try {
-                long startTime = System.currentTimeMillis();
-                update();
-                Functions.sleep(Math.max(150 - (System.currentTimeMillis() - startTime), 10));
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        if (!Maintenance.isRunning && isOpened) {
+            update();
         }
     }
 
@@ -121,7 +128,7 @@ public class SnakeWay implements Runnable {
         }
     }
 
-    private void init() {
+    public void init() {
         //Hồi sinh quái
         for (Zone zone : this.zones) {
             List<Mob> mobs = zone.mobs;
@@ -177,7 +184,7 @@ public class SnakeWay implements Runnable {
                 }
             }
         }
-        Executors.newSingleThreadExecutor().submit(this, "Con Đường Rắn Độc: " + this.clan.name);
+        startUpdateLoop();
     }
 
     //kết thúc con đường rắn độc
@@ -225,6 +232,7 @@ public class SnakeWay implements Runnable {
     }
 
     public void dispose() {
+        stopUpdateLoop();
         // remove bosses
         for (Boss boss : bosses) {
             if (!boss.isDie()) {
@@ -238,13 +246,15 @@ public class SnakeWay implements Runnable {
                 }
             }
         }
-        this.removeTextConDuongRanDoc();
+        if (this.clan != null) {
+            this.removeTextConDuongRanDoc();
+            this.clan.ConDuongRanDoc = null;
+            this.clan = null;
+        }
         this.bosses.clear();
         this.allMobsDead = false;
         this.endCDRD = false;
         this.isOpened = false;
-        this.clan.ConDuongRanDoc = null;
-        this.clan = null;
         this.kickoutcdrd = false;
     }
 }

@@ -4,6 +4,18 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · P1-04 · Quản lý vòng đời luồng, hàng đợi log và hẹn giờ tập trung (`TaskScheduler`) · Chờ kiểm thử server thật
+
+- **Thay đổi:**
+  - Tạo [TaskScheduler.java](src/server/TaskScheduler.java): `ScheduledExecutorService` chung (daemon pool), `oneShotWorker`, hàng đợi ghi log giới hạn (`ArrayBlockingQueue<>(1024)` + đếm `droppedFileLogs`), `scheduleLoop` chạy từng nhịp ngắn có `LoopHandle.cancel()` (không đưa vòng `while` vào pool và cô lập exception từng tick), và `scheduleKeyedOnce` theo generation token (ngăn hẹn giờ hiệu ứng cũ gỡ hiệu ứng mới vừa gia hạn); nối `TaskScheduler.DEFAULT.shutdown()` vào [ShutdownCoordinator.java](src/server/ShutdownCoordinator.java).
+  - Đợt 1: chuyển `Logger.fileLog` ([Logger.java](src/utils/Logger.java)), `Util.setTimeout`/`threadPool` ([Util.java](src/utils/Util.java)), `Service.sendMabuEat`/`NguyenTanTai_LogicEffect` ([Service.java](src/services/Service.java)), `TraThu` ([TraThu.java](src/matches/TraThu.java), [PVP.java](src/matches/PVP.java)) và 2 bản `TrainingService` ([services/TrainingService.java](src/services/TrainingService.java), [services/dungeon/TrainingService.java](src/services/dungeon/TrainingService.java)) khỏi `Executors.newSingleThread*Executor()` rò rỉ.
+  - Đợt 2: chuyển 6 lớp [BlackBallWar.java](src/dungeon/BlackBallWar.java), [MajinBuu14H.java](src/dungeon/MajinBuu14H.java), [DestronGas.java](src/dungeon/DestronGas.java), [RedRibbonHQ.java](src/dungeon/RedRibbonHQ.java), [SnakeWay.java](src/dungeon/SnakeWay.java), [TreasureUnderSea.java](src/dungeon/TreasureUnderSea.java) sang lượt cập nhật `150ms` trên `TaskScheduler` kèm hủy handle ở `dispose()`/`stop()` và bảo vệ double `dispose()` khi `clan == null`.
+- **Kiểm thử & đóng gói:**
+  - Thêm `testTaskSchedulerAndLifecycle` trong [TestSuite.java](test/TestSuite.java) kiểm chứng 100 chu kỳ mở/đóng không rò rỉ thread, gia hạn hiệu ứng không bị timer cũ xóa, cô lập lỗi 1 task, giới hạn hàng đợi `fileLog`, `TraThu` hủy trước 3s và vòng đời 6 phó bản/khu.
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` đạt **`PASS: 3057 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`).
+  - `build.bat` đóng gói thành công `dist\NgocRongOnline.jar` (`1.538.868` byte).
+- **Kế hoạch & việc còn lại:** [plan P1-04](docs/plans/P1-04-vong-doi-luong-va-hen-gio.md) ở trạng thái **Chờ kiểm thử trên server thật**.
+
 ### 16/12/2026 · P2-07 · Tách xử lý Chibi không gián đoạn `Player.update` · Chờ kiểm thử server/client thật
 
 - **Thay đổi:**

@@ -11,7 +11,6 @@ import utils.Functions;
 import database.NTTSqlFetcher;
 import database.PlayerDAO;
 import java.util.List;
-import java.util.concurrent.Executors;
 import player.Player;
 import map.Service.MapService;
 import services.Service;
@@ -23,6 +22,7 @@ import lombok.Data;
 import map.Zone;
 import server.Client;
 import server.Maintenance;
+import server.TaskScheduler;
 
 @Data
 public class BlackBallWar implements Runnable {
@@ -47,26 +47,29 @@ public class BlackBallWar implements Runnable {
     private static final int TIME_WIN = 300000;
 
     private final Zone zone;
+    private transient TaskScheduler.LoopHandle updateTask;
 
     public BlackBallWar(Zone zone) {
         this.zone = zone;
         start();
     }
 
-    private void start() {
-    Executors.newSingleThreadExecutor().submit(this, "Zone " + zone.zoneId);
+    public synchronized void start() {
+        stop();
+        this.updateTask = TaskScheduler.DEFAULT.scheduleLoop(() -> !Maintenance.isRunning, this::update, 150L);
+    }
+
+    public synchronized void stop() {
+        if (this.updateTask != null) {
+            this.updateTask.cancel();
+            this.updateTask = null;
+        }
     }
 
     @Override
     public void run() {
-        while (!Maintenance.isRunning) {
-            try {
-                long startTime = System.currentTimeMillis();
-                update();
-                Functions.sleep(Math.max(150 - (System.currentTimeMillis() - startTime), 10));
-            } catch (Exception e) {
-                e.printStackTrace(); // Log the error properly for debugging
-            }
+        if (!Maintenance.isRunning) {
+            update();
         }
     }
 

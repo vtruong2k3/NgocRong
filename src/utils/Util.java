@@ -12,10 +12,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.lang.ArrayUtils;
 import java.time.*;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
 import map.ItemMap;
 import map.Zone;
+import server.TaskScheduler;
 
 public class Util {
 
@@ -326,16 +326,7 @@ public static String msToThang(long ms) {
     }
 
     public static void threadPool(Runnable task) {
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.submit(() -> {
-            try {
-                task.run();
-            } catch (Exception e) {
-                Logger.error(e + "\n");
-            } finally {
-                executor.shutdown();
-            }
-        });
+        TaskScheduler.DEFAULT.submitOneShot(task);
     }
 
     public static String formatBytes(long bytes) {
@@ -351,13 +342,11 @@ public static String msToThang(long ms) {
     }
 
     public static void setTimeout(Runnable runnable, int delay) {
-        Executors.newSingleThreadExecutor().submit(() -> {
-            try {
-                Thread.sleep(delay);
-                runnable.run();
-            } catch (InterruptedException e) {
-            }
-        });
+        scheduleTimeout(runnable, delay);
+    }
+
+    public static ScheduledFuture<?> scheduleTimeout(Runnable runnable, long delay) {
+        return TaskScheduler.DEFAULT.scheduleOnce(runnable, delay);
     }
 
     public static String addSlashes(String input) {

@@ -1,15 +1,18 @@
 package matches;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
 import matches.PVP;
 import matches.TYPE_LOSE_PVP;
 import matches.TYPE_PVP;
 import player.Enemy;
 import player.Player;
+import server.TaskScheduler;
 import services.Service;
 import map.Service.ChangeMapService;
 import utils.Util;
 
 public class TraThu extends PVP {
+
+    private ScheduledFuture<?> pendingStartTask;
 
     public TraThu(Player p1, Player p2) {
         super(TYPE_PVP.TRA_THU, p1, p2);
@@ -29,26 +32,35 @@ public class TraThu extends PVP {
         }
         Service.gI().sendThongBao(p2, "Có người đang đến tìm bạn để trả thù");
         Service.gI().chat(p1, "Mày tới số rồi con ạ!");
-        java.util.concurrent.ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.submit(() -> {
-            try {
-                Thread.sleep(3000);
+        synchronized (this) {
+            cancelPendingStart();
+            pendingStartTask = TaskScheduler.DEFAULT.scheduleOnce(() -> {
                 synchronized (TraThu.this) {
-                    if (p1 != null && p2 != null) {
+                    pendingStartTask = null;
+                    if (!isFinished() && p1 != null && p2 != null && !p1.beforeDispose && !p2.beforeDispose) {
                         super.start();
                     }
                 }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } finally {
-                executor.shutdown();
-            }
-        });
+            }, 3000L);
+        }
+    }
+
+    private synchronized void cancelPendingStart() {
+        if (pendingStartTask != null) {
+            pendingStartTask.cancel(false);
+            pendingStartTask = null;
+        }
     }
 
     @Override
     public void finish() {
+        cancelPendingStart();
+    }
 
+    @Override
+    public synchronized void dispose() {
+        cancelPendingStart();
+        super.dispose();
     }
 
     @Override

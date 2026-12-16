@@ -2,12 +2,12 @@ package dungeon;
 import utils.Functions;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import lombok.Data;
 import map.Zone;
 import map.MaBuHold;
 import player.Player;
 import server.Maintenance;
+import server.TaskScheduler;
 import map.Service.MapService;
 import map.Service.ChangeMapService;
 import utils.TimeUtil;
@@ -18,6 +18,7 @@ public final class MajinBuu14H implements Runnable {
     public static final int AVAILABLE = 7;
     public int id;
     public final List<Zone> zones;
+    private transient TaskScheduler.LoopHandle updateTask;
 
     public MajinBuu14H(int id) {
         this.id = id;
@@ -25,20 +26,22 @@ public final class MajinBuu14H implements Runnable {
         this.init();
     }
 
-    public void init() {
-        Executors.newSingleThreadExecutor().submit(this, "MajinBuu 14H - Id : " + id);
+    public synchronized void init() {
+        stop();
+        this.updateTask = TaskScheduler.DEFAULT.scheduleLoop(() -> !Maintenance.isRunning, this::update, 150L);
+    }
+
+    public synchronized void stop() {
+        if (this.updateTask != null) {
+            this.updateTask.cancel();
+            this.updateTask = null;
+        }
     }
 
     @Override
     public void run() {
-        while (!Maintenance.isRunning) {
-            try {
-                long startTime = System.currentTimeMillis();
-                update();
-                Functions.sleep(Math.max(150 - (System.currentTimeMillis() - startTime), 10));
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        if (!Maintenance.isRunning) {
+            update();
         }
     }
 

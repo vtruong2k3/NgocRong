@@ -20,9 +20,9 @@ import utils.Util;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import lombok.Data;
 import server.Maintenance;
+import server.TaskScheduler;
 import map.Service.ItemMapService;
 import utils.TimeUtil;
 
@@ -47,22 +47,29 @@ public class DestronGas implements Runnable {
     public List<Boss> bosses = new ArrayList<>();
     private boolean callBoss;
     public boolean hatchiyatchDead;
+    private transient TaskScheduler.LoopHandle updateTask;
 
     public DestronGas(int id) {
         this.id = id;
         this.zones = new ArrayList<>();
     }
 
+    private synchronized void startUpdateLoop() {
+        stopUpdateLoop();
+        this.updateTask = TaskScheduler.DEFAULT.scheduleLoop(() -> !Maintenance.isRunning && this.isOpened, this::update, 150L);
+    }
+
+    private synchronized void stopUpdateLoop() {
+        if (this.updateTask != null) {
+            this.updateTask.cancel();
+            this.updateTask = null;
+        }
+    }
+
     @Override
     public void run() {
-        while (!Maintenance.isRunning && isOpened) {
-            try {
-                long startTime = System.currentTimeMillis();
-                update();
-                Functions.sleep(Math.max(150 - (System.currentTimeMillis() - startTime), 10));
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        if (!Maintenance.isRunning && isOpened) {
+            update();
         }
     }
 
@@ -143,7 +150,7 @@ public class DestronGas implements Runnable {
         }
     }
 
-    private void init() {
+    public void init() {
         //Hồi sinh quái
         for (Zone zone : this.zones) {
             List<Mob> mobs = zone.mobs;
@@ -173,7 +180,7 @@ public class DestronGas implements Runnable {
                 }
             }
         }
-        Executors.newSingleThreadExecutor().submit(this, "Khí Gas Hủy Diệt: " + this.clan.name);
+        startUpdateLoop();
     }
 
     //kết thúc khí gas hủy diệt
@@ -217,6 +224,7 @@ public class DestronGas implements Runnable {
     }
 
     public void dispose() {
+        stopUpdateLoop();
         for (Zone zone : zones) {
             for (int i = zone.items.size() - 1; i >= 0; i--) {
                 if (i < zone.items.size()) {
@@ -229,11 +237,13 @@ public class DestronGas implements Runnable {
                 boss.leaveMap();
             }
         }
-        this.removeTextKhiGasHuyDiet();
+        if (this.clan != null) {
+            this.removeTextKhiGasHuyDiet();
+            this.clan.KhiGasHuyDiet = null;
+            this.clan = null;
+        }
         this.bosses.clear();
         this.isOpened = false;
-        this.clan.KhiGasHuyDiet = null;
-        this.clan = null;
         this.kickoutkghd = false;
         this.hatchiyatchDead = false;
     }

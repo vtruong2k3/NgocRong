@@ -19,9 +19,9 @@ import boss.Training.ToSuKaio;
 import boss.Training.Whis;
 import boss.Training.Yajiro;
 import consts.ConstNpc;
-import java.util.concurrent.Executors;
 import map.Zone;
 import player.Player;
+import server.TaskScheduler;
 import map.Service.MapService;
 import services.NpcService;
 import services.Service;
@@ -149,24 +149,20 @@ public class TrainingService {
                 Service.gI().addSMTN(player, (byte) 2, tnsm, false);
             } else if (player.dangKyTapTuDong && time > 1800) {
                 if (player.inventory.getGem() > 1) {
-                    Executors.newSingleThreadExecutor().submit(() -> {
-                        try {
-                            player.inventory.subGem(1);
-                            Thread.sleep(1000);
-                            if (player.zone == null) {
-                                return;
-                            }
-                            player.lastMapOffline = player.zone.map.mapId;
-                            player.lastZoneOffline = player.zone.zoneId;
-                            player.lastXOffline = player.location.x;
-                            Service.gI().addSMTN(player, (byte) 2, tnsm, false);
-                            player.teleTapTuDong = true;
-                            player.thongBaoTapTuDong = "Bạn tăng được " + Util.numberToMoney(tnsm) + " sức mạnh trong thời gian " + (time / 60) + " phút tập luyện Offline, -1 ngọc (phí đăng ký tập tự động)";
-                            ChangeMapService.gI().changeMapBySpaceShip(player, player.mapIdDangTapTuDong, 0, Util.nextInt(200, 400));
-                            Service.gI().sendMoney(player);
-                        } catch (InterruptedException e) {
+                    player.inventory.subGem(1);
+                    TaskScheduler.DEFAULT.scheduleOnce(() -> {
+                        if (player.beforeDispose || player.zone == null) {
+                            return;
                         }
-                    }, "Luyện Tập");
+                        player.lastMapOffline = player.zone.map.mapId;
+                        player.lastZoneOffline = player.zone.zoneId;
+                        player.lastXOffline = player.location.x;
+                        Service.gI().addSMTN(player, (byte) 2, tnsm, false);
+                        player.teleTapTuDong = true;
+                        player.thongBaoTapTuDong = "Bạn tăng được " + Util.numberToMoney(tnsm) + " sức mạnh trong thời gian " + (time / 60) + " phút tập luyện Offline, -1 ngọc (phí đăng ký tập tự động)";
+                        ChangeMapService.gI().changeMapBySpaceShip(player, player.mapIdDangTapTuDong, 0, Util.nextInt(200, 400));
+                        Service.gI().sendMoney(player);
+                    }, 1000L);
                 } else {
                     player.dangKyTapTuDong = false;
                     Service.gI().sendThongBao(player, "Bạn không đủ ngọc, đăng ký luyện tập tự động đã bị hủy");

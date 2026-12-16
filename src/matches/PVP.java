@@ -27,6 +27,10 @@ public abstract class PVP implements IPVP {
         return true;
     }
 
+    protected synchronized boolean isFinished() {
+        return this.finished;
+    }
+
     public synchronized boolean begin() {
         if (this.started || this.finished || this.p1 == null || this.p2 == null || this.p1.equals(this.p2)) {
             return false;

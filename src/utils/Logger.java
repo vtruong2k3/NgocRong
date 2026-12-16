@@ -8,7 +8,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.concurrent.Executors;
+import server.TaskScheduler;
 
 public class Logger {
 
@@ -165,7 +165,10 @@ public class Logger {
     }
 
     public static void fileLog(String playerName, String string) {
-        Executors.newSingleThreadExecutor().submit(() -> {
+        if (playerName == null || string == null) {
+            return;
+        }
+        TaskScheduler.DEFAULT.submitFileLog(() -> {
             try {
                 SimpleDateFormat formatter = new SimpleDateFormat("dd/MM/yyyy + HH:mm:ss");
                 String timeNow = formatter.format(new Date());

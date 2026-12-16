@@ -15,9 +15,9 @@ import utils.Util;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import lombok.Data;
 import server.Maintenance;
+import server.TaskScheduler;
 import map.Service.ItemMapService;
 import utils.TimeUtil;
 
@@ -40,6 +40,7 @@ public class TreasureUnderSea implements Runnable {
     private Boss boss;
     private long lastTimeSendNotify;
     private boolean allCharactersDead;
+    private transient TaskScheduler.LoopHandle updateTask;
 
     public void addZone(Zone zone) {
         this.zones.add(zone);
@@ -50,16 +51,22 @@ public class TreasureUnderSea implements Runnable {
         this.zones = new ArrayList<>();
     }
 
+    private synchronized void startUpdateLoop() {
+        stopUpdateLoop();
+        this.updateTask = TaskScheduler.DEFAULT.scheduleLoop(() -> !Maintenance.isRunning && this.isOpened, this::update, 150L);
+    }
+
+    private synchronized void stopUpdateLoop() {
+        if (this.updateTask != null) {
+            this.updateTask.cancel();
+            this.updateTask = null;
+        }
+    }
+
     @Override
     public void run() {
-        while (!Maintenance.isRunning && isOpened) {
-            try {
-                long startTime = System.currentTimeMillis();
-                update();
-                Functions.sleep(Math.max(150 - (System.currentTimeMillis() - startTime), 10));
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        if (!Maintenance.isRunning && isOpened) {
+            update();
         }
     }
 
@@ -173,7 +180,7 @@ public class TreasureUnderSea implements Runnable {
         }
     }
 
-    private void init() {
+    public void init() {
         //Hồi sinh quái
         for (Zone zone : this.zones) {
             for (TrapMap trap : zone.trapMaps) {
@@ -221,7 +228,7 @@ public class TreasureUnderSea implements Runnable {
                 }
             }
         }
-        Executors.newSingleThreadExecutor().submit(this, "Bản Đồ Kho Báu: " + this.clan.name);
+        startUpdateLoop();
     }
 
     //kết thúc bản đồ kho báu
@@ -265,6 +272,7 @@ public class TreasureUnderSea implements Runnable {
     }
 
     public void dispose() {
+        stopUpdateLoop();
         if (boss != null) {
             this.boss.leaveMap();
         }
@@ -275,12 +283,14 @@ public class TreasureUnderSea implements Runnable {
                 }
             }
         }
-        this.removeTextBanDoKhoBau();
+        if (this.clan != null) {
+            this.removeTextBanDoKhoBau();
+            this.clan.BanDoKhoBau = null;
+            this.clan = null;
+        }
         this.allCharactersDead = false;
         this.boss = null;
         this.isOpened = false;
-        this.clan.BanDoKhoBau = null;
-        this.clan = null;
         this.kickoutbdkb = false;
     }
 }

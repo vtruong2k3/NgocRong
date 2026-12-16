@@ -29,9 +29,6 @@ import mob.Mob;
 import player.Pet;
 import item.Item.ItemOption;
 import java.io.DataOutputStream;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 import map.Zone;
 import player.Player;
@@ -39,6 +36,7 @@ import network.MySession;
 import skill.Skill;
 import network.Message;
 import server.Client;
+import server.TaskScheduler;
 import map.Service.ChangeMapService;
 import utils.Logger;
 import utils.TimeUtil;
@@ -2019,29 +2017,40 @@ public class Service {
     }
 
     public void sendMabuEat(Player player, Player plTarget) {
+        if (player == null || player.zone == null || plTarget == null || plTarget.beforeDispose) {
+            return;
+        }
         if (plTarget.isPl() && plTarget.maBuHold == null) {
             MaBuHold mabuHold = player.zone.getMaBuHold();
             if (mabuHold != null) {
-                Executors.newSingleThreadExecutor().submit(() -> {
-                    int zoneId = player.zone.zoneId;
-                    player.zone.setMaBuHold(mabuHold.slot, zoneId, plTarget);
-                    sendEffMabuEat(player, plTarget);
-                    Functions.sleep(3000);
-                    if (player.zone == null || player.zone.map.mapId != 127) {
+                int zoneId = player.zone.zoneId;
+                player.zone.setMaBuHold(mabuHold.slot, zoneId, plTarget);
+                sendEffMabuEat(player, plTarget);
+                TaskScheduler.DEFAULT.scheduleOnce(() -> {
+                    if (player.zone == null || player.zone.map == null || player.zone.map.mapId != 127 || plTarget.beforeDispose) {
+                        if (mabuHold.player == plTarget) {
+                            mabuHold.player = null;
+                        }
                         return;
                     }
                     Zone zone = MapService.gI().getMapById(128).zones.get(zoneId);
                     ChangeMapService.gI().changeMap(plTarget, zone, -1, 336);
-                    Functions.sleep(500);
-                    plTarget.isMabuHold = false;
-                    if (plTarget.effectSkill != null && !plTarget.effectSkill.isShielding) {
-                        EffectSkillService.gI().setMabuHold(plTarget, mabuHold);
-                        Functions.sleep(1500);
-                        if (plTarget.fusion != null && plTarget.pet != null && plTarget.fusion.typeFusion != ConstPlayer.NON_FUSION) {
-                            plTarget.pet.unFusion();
+                    TaskScheduler.DEFAULT.scheduleOnce(() -> {
+                        if (plTarget.beforeDispose) {
+                            return;
                         }
-                    }
-                });
+                        plTarget.isMabuHold = false;
+                        if (plTarget.effectSkill != null && !plTarget.effectSkill.isShielding) {
+                            EffectSkillService.gI().setMabuHold(plTarget, mabuHold);
+                            TaskScheduler.DEFAULT.scheduleOnce(() -> {
+                                if (!plTarget.beforeDispose && plTarget.fusion != null && plTarget.pet != null
+                                        && plTarget.fusion.typeFusion != ConstPlayer.NON_FUSION) {
+                                    plTarget.pet.unFusion();
+                                }
+                            }, 1500L);
+                        }
+                    }, 500L);
+                }, 3000L);
             }
         }
     }
@@ -2231,9 +2240,13 @@ public class Service {
         }
     }
     public void NguyenTanTai_LogicEffect(Player pl, int id, int layer, int loop, int loopcount, int stand, int times) {
+        if (pl == null || pl.beforeDispose) {
+            return;
+        }
+        Message msg = null;
         try {
             // Gửi hiệu ứng
-            Message msg = new Message(-128);
+            msg = new Message(-128);
             msg.writer().writeByte(0);
             msg.writer().writeInt((int) pl.id);
             msg.writer().writeShort(id);
@@ -2243,17 +2256,25 @@ public class Service {
             msg.writer().writeByte(stand);
 
             sendMessAllPlayerInMap(pl.zone, msg);
-            ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-            scheduler.schedule(() -> removeEffectChar(pl, id), times, TimeUnit.MILLISECONDS);
+            String effectKey = "char-effect:" + pl.id + ":" + id;
+            TaskScheduler.DEFAULT.scheduleKeyedOnce(effectKey, () -> removeEffectChar(pl, id), Math.max(0L, times));
         } catch (IOException e) {
             e.printStackTrace();
+        } finally {
+            if (msg != null) {
+                msg.cleanup();
+            }
         }
     }
 
     private void removeEffectChar(Player pl, int id) {
+        if (pl == null || pl.beforeDispose || pl.zone == null) {
+            return;
+        }
+        Message msg = null;
         try {
             // Gửi thông báo xóa hiệu ứng
-            Message msg = new Message(-128);
+            msg = new Message(-128);
             msg.writer().writeByte(1); // Thông báo xóa hiệu ứng
             msg.writer().writeInt((int) pl.id);
             msg.writer().writeShort(id);
@@ -2261,6 +2282,10 @@ public class Service {
             sendMessAllPlayerInMap(pl.zone, msg);
         } catch (IOException e) {
             e.printStackTrace();
+        } finally {
+            if (msg != null) {
+                msg.cleanup();
+            }
         }
     }
     public void sendServerMessage(Player player, String text) {

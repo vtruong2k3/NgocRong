@@ -99,6 +99,7 @@ public final class ShutdownCoordinator {
                 () -> ClanService.gI().saveAllWithReport(),
                 () -> ConsignShopManager.gI().trySave(),
                 () -> {
+                    TaskScheduler.DEFAULT.shutdown();
                     ServerControlFrame.disposeIfOpen();
                     BlackGokuManager.close();
                 },
