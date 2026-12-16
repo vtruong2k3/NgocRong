@@ -52,13 +52,20 @@ public class Client implements Runnable {
         if (!players_name.containsValue(player)) {
             this.players_name.put(player.name, player);
         }
-        if (!players_userId.containsValue(player)) {
+        if (player.getSession() != null && !players_userId.containsValue(player)) {
             this.players_userId.put(player.getSession().userId, player);
         }
-        if (!players.contains(player)) {
-            this.players.add(player);
+        synchronized (this.players) {
+            if (!players.contains(player)) {
+                this.players.add(player);
+            }
         }
+    }
 
+    public List<Player> getPlayersSnapshot() {
+        synchronized (this.players) {
+            return new ArrayList<>(this.players);
+        }
     }
 
     private void remove(MySession session) {
@@ -93,7 +100,11 @@ public class Client implements Runnable {
         if (player.getSession() != null) {
             this.players_userId.remove(player.getSession().userId);
         }
-        this.players.remove(player);
+        synchronized (this.players) {
+            this.players.remove(player);
+        }
+        player.stopManagedUpdates();
+        PlayerUpdateCoordinator.DEFAULT.unregisterPlayer(player.id);
         if (!player.beforeDispose) {
             player.beforeDispose = true;
             if (player.zone != null && player.zone.map != null) {
@@ -192,8 +203,14 @@ public class Client implements Runnable {
         int attempted = 0;
         int saved = 0;
         List<Long> failedPlayerIds = new ArrayList<>();
-        while (!players.isEmpty()) {
-            Player pl = players.remove(0);
+        while (true) {
+            Player pl;
+            synchronized (this.players) {
+                if (players.isEmpty()) {
+                    break;
+                }
+                pl = players.remove(0);
+            }
             if (pl == null) {
                 continue;
             }

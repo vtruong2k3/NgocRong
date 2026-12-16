@@ -144,19 +144,15 @@ public final class Manager {
     }
     data.MapAssetCache.DEFAULT.preloadMaps(loadedMapIds);
     new NonInteractiveNPC().initNonInteractiveNPC();
+    PlayerUpdateCoordinator.DEFAULT.setManagerLoopActive(true);
     new Thread(() -> {
         try {
             while (!Maintenance.isRunning) {
                 long st = System.currentTimeMillis();
-                for (map.Map map : MAPS) {
-                    for (Zone zone : map.zones) {
-                        try {
-                            zone.update();
-                        } catch (Exception e) {
-                            Logger.log(Logger.RED, "Lỗi khi cập nhật zone: " + e.getMessage());
-                        }
-                    }
-                }
+                PlayerUpdateCoordinator.DEFAULT.runWorldTick(
+                        MAPS,
+                        Client.gI().getPlayersSnapshot(),
+                        e -> Logger.log(Logger.RED, "Lỗi khi cập nhật zone: " + e.getMessage()));
                 long timeDo = System.currentTimeMillis() - st;
                 long sleepTime = 1000 - timeDo;
                 if (sleepTime > 0) {
@@ -168,6 +164,8 @@ public final class Manager {
             Thread.currentThread().interrupt();
          } catch (Exception e) {
             Logger.log(Logger.RED, "Lỗi không xác định trong thread cập nhật map: " + e.getMessage());
+         } finally {
+            PlayerUpdateCoordinator.DEFAULT.setManagerLoopActive(false);
          }
        }, "Update Maps").start();
        Logger.log(Logger.GREEN, "Init map thành công! \n");

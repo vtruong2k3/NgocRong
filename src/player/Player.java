@@ -68,9 +68,10 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import player.badges.Badges;
 import player.badges.BadgesData;
+import server.PlayerUpdateCoordinator;
 import services.ItemTimeService;
 import player.Service.ClanService;
 import task.BadgesTask;
@@ -100,6 +101,9 @@ public class Player implements Runnable {
     public boolean isCopy;
 
     public boolean beforeDispose;
+    private volatile boolean managedUpdateActive;
+    private volatile long lastManagedUpdateTick = -1L;
+    private final AtomicBoolean updateInProgress = new AtomicBoolean(false);
 
     public int mbv = 0;
     public boolean baovetaikhoan;
@@ -361,16 +365,50 @@ public class Player implements Runnable {
 
     @Override
     public void run() {
+        // P1-03: Manager/Zone là nguồn cập nhật duy nhất cho người chơi đang quản lý.
+        if (this.managedUpdateActive || PlayerUpdateCoordinator.DEFAULT.isManagerLoopActive()) {
+            PlayerUpdateCoordinator.DEFAULT.recordBlockedLegacyPlayerRun();
+            return;
+        }
         Functions.sleep(500);
-        while (!Maintenance.isRunning && session != null && session.isConnected() && this.name != null) {
+        while (!Maintenance.isRunning && !this.beforeDispose && session != null && session.isConnected() && this.name != null) {
             long st = System.currentTimeMillis();
-            update();
+            PlayerUpdateCoordinator.DEFAULT.updatePlayerDirect(this, PlayerUpdateCoordinator.UpdateSource.PLAYER_THREAD);
             Functions.sleep(Math.max(1000 - (System.currentTimeMillis() - st), 10));
         }
     }
 
     public void start() {
-        Executors.newSingleThreadExecutor().submit(this, "Update player " + this.name);
+        this.managedUpdateActive = true;
+        PlayerUpdateCoordinator.DEFAULT.registerPlayer(this.id);
+    }
+
+    public void stopManagedUpdates() {
+        this.managedUpdateActive = false;
+    }
+
+    public boolean isManagedUpdateActive() {
+        return this.managedUpdateActive;
+    }
+
+    public boolean beginManagedUpdate() {
+        return this.updateInProgress.compareAndSet(false, true);
+    }
+
+    public void endManagedUpdate() {
+        this.updateInProgress.set(false);
+    }
+
+    public long getLastManagedUpdateTick() {
+        return this.lastManagedUpdateTick;
+    }
+
+    public boolean claimManagedUpdateTick(long tickId) {
+        if (tickId <= this.lastManagedUpdateTick) {
+            return false;
+        }
+        this.lastManagedUpdateTick = tickId;
+        return true;
     }
 
     public void update() {
@@ -1462,6 +1500,9 @@ public class Player implements Runnable {
     }
 
     public void dispose() {
+        this.beforeDispose = true;
+        this.managedUpdateActive = false;
+        PlayerUpdateCoordinator.DEFAULT.unregisterPlayer(this.id);
         if (itemsTradeWVP != null) {
             if (!itemsTradeWVP.isEmpty()) {
                 for (Item item : itemsTradeWVP) {

@@ -34,6 +34,7 @@ import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
 import npc.NonInteractiveNPC;
+import server.PlayerUpdateCoordinator;
 
 public class Zone {
 
@@ -97,22 +98,31 @@ public class Zone {
         }
     }
 
-    private void udNonInteractiveNPC() {
-        if (this.nonInteractiveNPCs.isEmpty()) {
-            return;
+    public record ZoneTickResult(int playerUpdates, int npcUpdates) {
+    }
+
+    private int udNonInteractiveNPC(PlayerUpdateCoordinator coordinator, long tickId) {
+        List<Player> snapshot;
+        synchronized (this.nonInteractiveNPCs) {
+            if (this.nonInteractiveNPCs.isEmpty()) {
+                return 0;
+            }
+            snapshot = new ArrayList<>(this.nonInteractiveNPCs);
         }
+        int updated = 0;
         try {
-            for (int i = this.getNonInteractiveNPCs().size() - 1; i >= 0; i--) {
-                if (i < this.getNonInteractiveNPCs().size()) {
-                    Player pl = this.getNonInteractiveNPCs().get(i);
-                    if (pl != null && pl.zone != null) {
-                        pl.update();
+            for (int i = snapshot.size() - 1; i >= 0; i--) {
+                Player pl = snapshot.get(i);
+                if (pl != null && pl.zone != null) {
+                    if (coordinator.updatePlayerInTick(pl, tickId, PlayerUpdateCoordinator.UpdateSource.NON_INTERACTIVE_NPC)) {
+                        updated++;
                     }
                 }
             }
         } catch (Exception e) {
             Logger.logException(Zone.class, e, "Lỗi update npcs");
         }
+        return updated;
     }
 
     private void udItem() {
@@ -144,10 +154,16 @@ public class Zone {
     }
 
     public void update() {
+        updateTick(PlayerUpdateCoordinator.DEFAULT, PlayerUpdateCoordinator.DEFAULT.nextTickId());
+    }
+
+    public ZoneTickResult updateTick(PlayerUpdateCoordinator coordinator, long tickId) {
+        PlayerUpdateCoordinator activeCoordinator = coordinator != null ? coordinator : PlayerUpdateCoordinator.DEFAULT;
         udMob();
         udItem();
-        udPlayer();
-        udNonInteractiveNPC();
+        int playerUpdates = udPlayer(activeCoordinator, tickId);
+        int npcUpdates = udNonInteractiveNPC(activeCoordinator, tickId);
+        return new ZoneTickResult(playerUpdates, npcUpdates);
     }
 
     public Zone(Map map, int zoneId, int maxPlayer) {
@@ -190,11 +206,19 @@ public class Zone {
             }
 
             if (player instanceof NonInteractiveNPC) {
-                this.nonInteractiveNPCs.add(player);
+                synchronized (this.nonInteractiveNPCs) {
+                    if (!this.nonInteractiveNPCs.contains(player)) {
+                        this.nonInteractiveNPCs.add(player);
+                    }
+                }
             }
 
-            if (!player.isBoss && !this.notBosses.contains(player) && !player.isNewPet && !(player instanceof NonInteractiveNPC)) {
-                this.notBosses.add(player);
+            if (!player.isBoss && !player.isNewPet && !(player instanceof NonInteractiveNPC)) {
+                synchronized (this.notBosses) {
+                    if (!this.notBosses.contains(player)) {
+                        this.notBosses.add(player);
+                    }
+                }
             }
 
             if (!player.isBoss && !player.isNewPet && !player.isPet && !this.players.contains(player) && !(player instanceof NonInteractiveNPC)) {
@@ -210,20 +234,35 @@ public class Zone {
 
         }
     }
-    
-    private void udPlayer() {
-        for (int i = this.notBosses.size() - 1; i >= 0; i--) {
-            Player pl = this.notBosses.get(i);
-            if (!pl.isPet && !pl.isNewPet) {
-                this.notBosses.get(i).update();
+
+    private int udPlayer(PlayerUpdateCoordinator coordinator, long tickId) {
+        List<Player> snapshot;
+        synchronized (this.notBosses) {
+            if (this.notBosses.isEmpty()) {
+                return 0;
+            }
+            snapshot = new ArrayList<>(this.notBosses);
+        }
+        int updated = 0;
+        for (int i = snapshot.size() - 1; i >= 0; i--) {
+            Player pl = snapshot.get(i);
+            if (pl != null && !pl.isPet && !pl.isNewPet) {
+                if (coordinator.updatePlayerInTick(pl, tickId, PlayerUpdateCoordinator.UpdateSource.ZONE)) {
+                    updated++;
+                }
             }
         }
+        return updated;
     }
 
     public void removePlayer(Player player) {
-        this.nonInteractiveNPCs.remove(player);
+        synchronized (this.nonInteractiveNPCs) {
+            this.nonInteractiveNPCs.remove(player);
+        }
         this.humanoids.remove(player);
-        this.notBosses.remove(player);
+        synchronized (this.notBosses) {
+            this.notBosses.remove(player);
+        }
         this.players.remove(player);
         this.bosses.remove(player);
         this.pets.remove(player);

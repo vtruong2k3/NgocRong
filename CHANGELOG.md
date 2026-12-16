@@ -4,6 +4,17 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · P1-03 · Điều phối vòng cập nhật nhân vật đơn chủ sở hữu (`PlayerUpdateCoordinator`) · Chờ kiểm thử server/client thật
+
+- **Thay đổi:**
+  - Tạo [PlayerUpdateCoordinator.java](src/server/PlayerUpdateCoordinator.java): đo thời lượng mỗi vòng world tick (`lastLoopDurationMs`, `maxLoopDurationMs`), đếm số lần cập nhật theo `playerId` (`updatesByPlayerId`, dọn khi thoát), chặn cập nhật trùng trong cùng nhịp (`duplicateBlockedCount`) và chặn chồng lấn đa luồng (`overlapBlockedCount`).
+  - Cập nhật [Player.java](src/player/Player.java), [Zone.java](src/map/Zone.java), [Manager.java](src/server/Manager.java), [Map.java](src/map/Map.java) và [Client.java](src/server/Client.java): loại bỏ `Executors.newSingleThreadExecutor()` không đóng trong `Player.start()` (nguyên nhân vừa rò rỉ thread vừa gọi `Player.update()` 2 lần/giây song song với `Zone.udPlayer()`), chặn `Player.run()` và `Map.run()` chạy trùng khi vòng `"Update Maps"` của `Manager` đang chạy, chụp bản chụp an toàn `notBosses`/`nonInteractiveNPCs`/`Client.players`, đồng thời giữ quét fallback một lần/nhịp cho người chơi tạm ở `zone == null` hoặc vừa đổi map trong nhịp.
+- **Kiểm thử & đóng gói:**
+  - Thêm `testPlayerUpdateSingleOwnerAndNoLeak` trong [TestSuite.java](test/TestSuite.java): xác nhận 60 nhịp ổn định trên map thường, map nhà `21`, `Pet`, `NonInteractiveNPC` và `zone == null` đều cập nhật đúng `60` lần (`HOAT_DONG_CHAM_CHI = 60_000`), chuyển map tiến/lùi cùng nhịp đúng `1` lần/nhịp, không sinh thread rò rỉ và `WeakReference<Player>` được GC thu hồi sau `dispose`.
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` đạt **`PASS: 3018 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`).
+  - `build.bat` đóng gói thành công `dist\NgocRongOnline.jar` (`1.530.137` byte).
+- **Kế hoạch & việc còn lại:** [plan P1-03](docs/plans/P1-03-vong-cap-nhat-nhan-vat.md) đang ở trạng thái **Chờ kiểm thử trên server/client thật** (đo tải nhiều phiên chuyển map, ở nhà, pet và đăng nhập lại).
+
 ### 16/12/2026 · P1-09 & P2-09 · Nghiệm thu sau test trên server/client · Done
 
 - Người dùng đã chạy server từ bản dựng `35271e6a` (`dist\NgocRongOnline.jar` `1.520.395` byte), di chuyển bản đồ tới Thần Điện (`map 45`), quay Vòng quay May mắn ở NPC Thượng Đế và xác nhận đạt (`test oke ròi`).

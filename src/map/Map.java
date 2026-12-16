@@ -16,7 +16,9 @@ import mob.Mob;
 import npc.Npc;
 import npc.NpcFactory;
 import player.Player;
+import server.Maintenance;
 import server.Manager;
+import server.PlayerUpdateCoordinator;
 import services.Service;
 import utils.Functions;
 import utils.Util;
@@ -155,14 +157,23 @@ public class Map implements Runnable {
     }
    @Override
     public void run() {
-        while (true) {
+        if (PlayerUpdateCoordinator.DEFAULT.isManagerLoopActive()) {
+            Logger.warning("Bo qua Map.run() cho map " + this.mapName + " vi Manager Update Maps dang hoat dong.\n");
+            PlayerUpdateCoordinator.DEFAULT.recordBlockedParallelMapRun();
+            return;
+        }
+        while (!Maintenance.isRunning) {
             try {
                 long st = System.currentTimeMillis();
+                long tickId = PlayerUpdateCoordinator.DEFAULT.nextTickId();
                 for (Zone zone : this.zones) {
-                    zone.update();
+                    zone.updateTick(PlayerUpdateCoordinator.DEFAULT, tickId);
                 }
                 long timeDo = System.currentTimeMillis() - st;
-                Functions.sleep(1000 - timeDo);
+                long sleepTime = 1000 - timeDo;
+                if (sleepTime > 0) {
+                    Functions.sleep(sleepTime);
+                }
             } catch (Exception e) {
                 Logger.logException(Map.class, e, "Lỗi update map " + this.mapName);
             }

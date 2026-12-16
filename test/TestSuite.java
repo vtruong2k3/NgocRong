@@ -58,8 +58,14 @@ import services.ConsignShopService;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import npc.NonInteractiveNPC;
+import player.Pet;
+import server.PlayerUpdateCoordinator;
+import task.SubTaskMain;
+import task.TaskMain;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Files;
@@ -177,6 +183,7 @@ public final class TestSuite {
             testTradeEndToEndWorkflow();
             testMapAssetCacheAndZoneMapInfo();
             testLuckyRoundRewardTableSelection();
+            testPlayerUpdateSingleOwnerAndNoLeak();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -4297,6 +4304,199 @@ public final class TestSuite {
         } finally {
             Manager.ITEM_TEMPLATES.clear();
             Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
+    }
+
+    private static void testPlayerUpdateSingleOwnerAndNoLeak() throws InterruptedException {
+        PlayerUpdateCoordinator coordinator = new PlayerUpdateCoordinator();
+        coordinator.setManagerLoopActive(true);
+        PlayerUpdateCoordinator.DEFAULT.setManagerLoopActive(true);
+        Manager.ITEM_TEMPLATES.clear();
+        try {
+            for (int i = 0; i <= 100; i++) {
+                ItemTemplate tmpl = new ItemTemplate();
+                tmpl.id = (short) i;
+                tmpl.name = "Item#" + i;
+                Manager.ITEM_TEMPLATES.add(tmpl);
+            }
+
+        map.Map map0 = new map.Map(0, "LangAruTick", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        map.Map mapHome = new map.Map(21, "NhaGohanTick", (byte) 0, (byte) 1, (byte) 1, (byte) ConstMap.MAP_OFFLINE, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        map.Map map45 = new map.Map(45, "ThanDienTick", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        List<map.Map> maps = List.of(map0, mapHome, map45);
+
+        final int[] petUpdateCount = {0};
+        final int[] npcUpdateCount = {0};
+        final int[] zoneNullPlayerUpdates = {0};
+
+        class InstrumentedPlayer extends Player {
+            int realUpdates;
+            @Override
+            public void update() {
+                super.update();
+                realUpdates++;
+            }
+        }
+        InstrumentedPlayer normalPlayer = new InstrumentedPlayer();
+        normalPlayer.id = 9981L;
+        normalPlayer.name = "TickNormal";
+        normalPlayer.isPlayer = true;
+        normalPlayer.nPoint.hpg = 1000;
+        normalPlayer.nPoint.hpMax = 1000;
+        normalPlayer.nPoint.hp = 1000;
+        normalPlayer.nPoint.mpg = 1000;
+        normalPlayer.nPoint.mpMax = 1000;
+        normalPlayer.nPoint.mp = 1000;
+        normalPlayer.playerTask.taskMain = new TaskMain();
+        normalPlayer.playerTask.taskMain.index = 0;
+        normalPlayer.playerTask.taskMain.subTasks = List.of(new SubTaskMain());
+        for (int a = 0; a <= consts.ConstAchievement.HOAT_DONG_CHAM_CHI; a++) {
+            normalPlayer.achievement.add(new player.system.Template.AchievementQuest(0L, false));
+        }
+
+        Pet pet = new Pet(normalPlayer) {
+            @Override
+            public void update() {
+                petUpdateCount[0]++;
+            }
+        };
+        pet.id = -9981L;
+        pet.isPet = true;
+        normalPlayer.pet = pet;
+
+        Player homePlayer = new Player() {
+            @Override
+            public void update() {
+                super.update();
+            }
+        };
+        homePlayer.id = 9982L;
+        homePlayer.name = "TickHome";
+        homePlayer.isPlayer = true;
+        homePlayer.playerTask.taskMain = new TaskMain();
+        homePlayer.playerTask.taskMain.id = 99;
+        homePlayer.playerTask.taskMain.index = 0;
+        homePlayer.playerTask.taskMain.subTasks = List.of(new SubTaskMain());
+
+        Player noZonePlayer = new Player() {
+            @Override
+            public void update() {
+                zoneNullPlayerUpdates[0]++;
+            }
+        };
+        noZonePlayer.id = 9983L;
+        noZonePlayer.name = "TickNoZone";
+        noZonePlayer.isPlayer = true;
+
+        NonInteractiveNPC npc = new NonInteractiveNPC() {
+            @Override
+            public void update() {
+                npcUpdateCount[0]++;
+            }
+        };
+        npc.id = -5001L;
+
+        // Add to zones + verify Pet/NPC placement mirrors production runtime
+        normalPlayer.zone = map0.zones.get(0);
+        map0.zones.get(0).addPlayer(normalPlayer);
+        pet.zone = map0.zones.get(0);
+        map0.zones.get(0).addPlayer(pet); // Even when pet is in notBosses, Zone.udPlayer must skip it because master updates pet
+        homePlayer.zone = mapHome.zones.get(0);
+        mapHome.zones.get(0).addPlayer(homePlayer);
+        npc.zone = map45.zones.get(0);
+        map45.zones.get(0).addPlayer(npc);
+
+        // Calling start() and legacy run()/Map.run() must NOT create extra background loops or double updates
+        int threadsBefore = Thread.activeCount();
+        normalPlayer.start();
+        homePlayer.start();
+        noZonePlayer.start();
+        normalPlayer.run(); // Must exit immediately without spawning loop
+        map0.run();         // Must exit immediately when Manager loop owns world ticks
+        check(Thread.activeCount() <= threadsBefore + 1, "Player.start() must not spawn per-player executor threads");
+
+            List<Player> onlineSnapshot = List.of(normalPlayer, homePlayer, noZonePlayer);
+            for (int tick = 0; tick < 60; tick++) {
+                PlayerUpdateCoordinator.TickReport report = coordinator.runWorldTick(maps, onlineSnapshot, null);
+                equal(3, report.zonesVisited(), "World tick visits all 3 zones");
+                equal(0, report.overlapsBlocked(), "Zero overlapping updates on tick " + tick);
+            }
+
+            equal(60L, normalPlayer.realUpdates, "Stable player in Zone updated exactly 60 times in 60 ticks");
+            equal(60L, coordinator.getPlayerUpdateCount(9981L), "Coordinator counter matches 60 updates for map player");
+            equal(60L, petUpdateCount[0], "Owned Pet updated exactly 60 times (via master only, not duplicated by Zone)");
+            equal(60_000L, normalPlayer.achievement.get(consts.ConstAchievement.HOAT_DONG_CHAM_CHI).completed,
+                    "HOAT_DONG_CHAM_CHI increments strictly 60s instead of 120s over 60 ticks");
+            equal(60L, coordinator.getPlayerUpdateCount(9982L), "Home player updated exactly 60 times in 60 ticks");
+            equal(60L, zoneNullPlayerUpdates[0], "Online player with zone==null updated cleanly once per tick via fallback");
+            equal(60L, coordinator.getPlayerUpdateCount(9983L), "Coordinator counter tracks zone==null player across 60 ticks");
+            equal(60L, npcUpdateCount[0], "NonInteractiveNPC updated exactly 60 times across 60 ticks");
+
+            // Simulate intra-tick forward map transition (Map 0 -> Map 45 mid-loop): Zone 45 must block duplicate update
+            final int[] moverUpdates = {0};
+            Player mover = new Player() {
+                @Override
+                public void update() {
+                    moverUpdates[0]++;
+                    if (this.zone == map0.zones.get(0)) {
+                        map0.zones.get(0).removePlayer(this);
+                        this.zone = map45.zones.get(0);
+                        map45.zones.get(0).addPlayer(this);
+                    }
+                }
+            };
+            mover.id = 9984L;
+            mover.name = "ForwardMover";
+            mover.isPlayer = true;
+            mover.zone = map0.zones.get(0);
+            map0.zones.get(0).addPlayer(mover);
+            mover.start();
+
+            PlayerUpdateCoordinator.TickReport moveReport = coordinator.runWorldTick(
+                    maps, List.of(normalPlayer, homePlayer, noZonePlayer, mover), null);
+            equal(1, moverUpdates[0], "Player moving forward Map 0 -> Map 45 updates strictly once in same tick");
+            equal(1, moveReport.duplicatesBlocked(), "Duplicate visit in destination Map 45 blocked in same tick");
+
+            // Simulate backward map transition (Map 45 -> Map 0 after Map 0 already visited) OR transient zone==null
+            map45.zones.get(0).removePlayer(mover);
+            mover.zone = null; // Mid-transfer between exitMap and goToMap
+            coordinator.runWorldTick(maps, List.of(normalPlayer, homePlayer, noZonePlayer, mover), null);
+            equal(2, moverUpdates[0], "Player transiently without zone caught once by fallback without skipping tick");
+            equal(2L, coordinator.getPlayerUpdateCount(9984L), "Mover total count stays 2 across forward + fallback ticks");
+
+            PlayerUpdateCoordinator.MetricsSnapshot metrics = coordinator.snapshotMetrics();
+            equal(62L, metrics.totalTicks(), "Total recorded ticks equals 62");
+            check(metrics.maxLoopDurationMs() >= 0L, "Loop duration metric recorded");
+            check(PlayerUpdateCoordinator.DEFAULT.snapshotMetrics().blockedLegacyPlayerRunCount() >= 1L,
+                    "Legacy Player.run() blocked when managed/Manager loop active");
+            check(PlayerUpdateCoordinator.DEFAULT.snapshotMetrics().blockedParallelMapRunCount() >= 1L,
+                    "Parallel Map.run() blocked when Manager loop active");
+
+            // Logout/dispose must unregister IDs and allow GC collection without retaining Player
+            map0.zones.get(0).removePlayer(normalPlayer);
+            WeakReference<Player> moverRef = new WeakReference<>(mover);
+            long moverId = mover.id;
+            mover.dispose();
+            coordinator.unregisterPlayer(moverId);
+            normalPlayer.dispose();
+            coordinator.unregisterPlayer(9981L);
+            homePlayer.dispose();
+            coordinator.unregisterPlayer(9982L);
+            coordinator.unregisterPlayer(9983L);
+            equal(0, coordinator.snapshotMetrics().trackedPlayerCount(),
+                    "All per-ID tracking entries cleaned up after logout/dispose");
+            mover = null;
+            for (int gc = 0; gc < 10 && moverRef.get() != null; gc++) {
+                System.gc();
+                Thread.sleep(20);
+            }
+            check(moverRef.get() == null, "Logged-out Player instance is eligible for GC (no thread/executor leak)");
+        } finally {
+            Manager.ITEM_TEMPLATES.clear();
+            PlayerUpdateCoordinator.DEFAULT.setManagerLoopActive(false);
         }
     }
 
