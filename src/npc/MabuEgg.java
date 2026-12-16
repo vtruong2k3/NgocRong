@@ -51,25 +51,33 @@ public class MabuEgg {
     }
 
     public void openEgg(int gender) {
-        if (this.player.pet != null) {
+        openEgg(gender, 4000L);
+    }
+
+    /** Hatches the Mabu egg into a Mabu pet even when the player has no pet yet. */
+    public void openEgg(int gender, long animationDelayMs) {
+        Player owner = this.player;
+        if (owner == null) {
+            return;
+        }
+        destroyEgg();
+        if (animationDelayMs > 0) {
             try {
-                destroyEgg();
-                Thread.sleep(4000);
-                if (this.player.pet == null) {
-                    PetService.gI().createMabuPet(this.player, gender);
-                } else {
-                    PetService.gI().changeMabuPet(this.player, gender);
-                }
-                ChangeMapService.gI().changeMapInYard(this.player, this.player.gender * 7, -1, Util.nextInt(300, 500));
-                player.mabuEgg = null;
-            } catch (Exception e) {
+                Thread.sleep(animationDelayMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
-        } else {
-            Service.gI().sendThongBao(player, "Yêu cầu phải có đệ tử");
+        }
+        PetService.gI().createOrReplacePet(owner, (byte) 1, gender);
+        if (owner.zone != null) {
+            ChangeMapService.gI().changeMapInYard(owner, owner.gender * 7, -1, Util.nextInt(300, 500));
         }
     }
 
     public void destroyEgg() {
+        if (this.player == null) {
+            return;
+        }
         try {
             Message msg = new Message(-117);
             msg.writer().writeByte(101);

@@ -139,9 +139,12 @@ public class Whis extends Npc {
                     }  
                 }
             } else if (player.idMark.getIndexMenu() == CombineService.CHE_TAO_TRANG_BI_THIEN_SU) {
-            if (select == 0) {
-            CombineService.gI().startCombine(player);
-            }
+                if (select == 0 && player.combineNew != null
+                        && player.combineNew.typeCombine == CombineService.CHE_TAO_TRANG_BI_THIEN_SU) {
+                    CombineService.gI().startCombine(player);
+                } else {
+                    player.idMark.setIndexMenu(ConstNpc.IGNORE_MENU);
+                }
         } else if (player.idMark.getIndexMenu() == 6) {
                 switch (select) {
                     case 0 -> {

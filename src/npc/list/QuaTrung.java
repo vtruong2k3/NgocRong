@@ -18,6 +18,9 @@ public class QuaTrung extends Npc {
     public void openBaseMenu(Player player) {
         if (canOpenNpc(player)) {
             if (this.mapId == (21 + player.gender)) {
+                if (player.mabuEgg == null) {
+                    return;
+                }
                 player.mabuEgg.sendMabuEgg();
                 if (player.mabuEgg.getSecondDone() != 0) {
                     this.createOtherMenu(player, ConstNpc.CAN_NOT_OPEN_EGG, "Bư bư bư...",
@@ -35,6 +38,9 @@ public class QuaTrung extends Npc {
     public void confirmMenu(Player player, int select) {
         if (canOpenNpc(player)) {
             if (this.mapId == (21 + player.gender)) {
+                if (player.mabuEgg == null) {
+                    return;
+                }
                 switch (player.idMark.getIndexMenu()) {
                     case ConstNpc.CAN_NOT_OPEN_EGG -> {
                         if (select == 0) {
@@ -57,10 +63,13 @@ public class QuaTrung extends Npc {
                     }
                     case ConstNpc.CAN_OPEN_EGG -> {
                         switch (select) {
-                            case 0 ->
-                                this.createOtherMenu(player, ConstNpc.CONFIRM_OPEN_EGG,
-                                        "Bạn có chắc chắn cho trứng nở?\nĐệ tử của bạn sẽ được thay thế bằng đệ Mabư",
+                            case 0 -> {
+                                String confirmText = player.pet == null
+                                        ? "Bạn có chắc chắn cho trứng nở thành đệ tử Mabư?"
+                                        : "Bạn có chắc chắn cho trứng nở?\nĐệ tử của bạn sẽ được thay thế bằng đệ Mabư";
+                                this.createOtherMenu(player, ConstNpc.CONFIRM_OPEN_EGG, confirmText,
                                         "Đệ mabư\nTrái Đất", "Đệ mabư\nNamếc", "Đệ mabư\nXayda", "Từ chối");
+                            }
                             case 1 ->
 this.createOtherMenu(player, ConstNpc.CONFIRM_DESTROY_EGG,
                                         "Bạn có chắc chắn muốn hủy bỏ trứng Mabư?", "Đồng ý", "Từ chối");

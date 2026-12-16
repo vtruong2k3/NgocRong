@@ -676,7 +676,11 @@ public class Zone {
             // bg item
             try {
                 final byte[] bgItem = FileIO.readFile("data/map/item_bg_map_data/" + this.map.mapId);
-                msg.writer().write(bgItem);
+                if (bgItem != null && bgItem.length > 0) {
+                    msg.writer().write(bgItem);
+                } else {
+                    msg.writer().writeShort(0);
+                }
             } catch (Exception e) {
                 msg.writer().writeShort(0);
             }
@@ -684,7 +688,11 @@ public class Zone {
             // eff item
             try {
                 final byte[] effItem = FileIO.readFile("data/map/eff_map/" + this.map.mapId);
-                msg.writer().write(effItem);
+                if (effItem != null && effItem.length > 0) {
+                    msg.writer().write(effItem);
+                } else {
+                    msg.writer().writeShort(0);
+                }
             } catch (Exception e) {
                 msg.writer().writeShort(0);
             }

@@ -296,16 +296,25 @@ public class DataGame {
     }
 
     public static void sendIcon(MySession session, int id) {
-        Message msg;
+        if (session == null || id < 0) {
+            return;
+        }
+        final byte[] icon = IconProvider.DEFAULT.loadIcon(session.zoomLevel, id);
+        if (icon == null || icon.length == 0) {
+            return;
+        }
+        Message msg = null;
         try {
-            final byte[] icon = FileIO.readFile("data/icon/x" + session.zoomLevel + "/" + id + ".png");
             msg = new Message(-67);
             msg.writer().writeInt(id);
             msg.writer().writeInt(icon.length);
             msg.writer().write(icon);
             session.sendMessage(msg);
-            msg.cleanup();
         } catch (Exception e) {
+        } finally {
+            if (msg != null) {
+                msg.cleanup();
+            }
         }
     }
 

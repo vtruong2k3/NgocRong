@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import services.func.BuyBackService;
 
 import map.Service.NpcService;
+import npc.NpcFactory;
 import shop.ItemShop;
 import utils.Util;
 
@@ -57,9 +58,7 @@ public class SubMenuService {
                 break;
             case BUFF_PET:
                 if (plTarget != null) {
-                    String[] selects = new String[]{"Đồng ý", "Hủy"};
-                    NpcService.gI().createMenuConMeo(player, ConstNpc.BUFF_PET, -1,
-                            "Bạn có chắc chắn muốn phát đệ tử cho " + plTarget.name, selects, plTarget);
+                    NpcFactory.openAdminTargetPetMenu(player, plTarget);
                 }
                 break;
             case OTT:

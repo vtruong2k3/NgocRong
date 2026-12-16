@@ -1,5 +1,6 @@
 package services;
 import consts.ConstPlayer;
+import item.Item;
 import player.NewPet;
 import player.Pet;
 import player.Player;
@@ -9,6 +10,16 @@ import utils.SkillUtil;
 import utils.Util;
 
 public class PetService {
+
+    public static final short MABU_EGG_ITEM_ID = 568;
+
+    private static final String[] PET_TYPE_LABELS = {
+        "Đệ tử thường",
+        "Mabư",
+        "Beerus",
+        "Black Goku",
+        "Black Goku Rose"
+    };
 
     private static PetService instance;
 
@@ -74,6 +85,138 @@ public class PetService {
         }).start();
     }
 
+
+    public static String getPetTypeDisplayName(int typePet) {
+        if (typePet < 0 || typePet >= PET_TYPE_LABELS.length) {
+            return "Không rõ (" + typePet + ")";
+        }
+        return PET_TYPE_LABELS[typePet];
+    }
+
+    /**
+     * Replaces any existing pet cleanly and immediately spawns the chosen pet type (0..4) for an admin.
+     */
+    public boolean grantPetForAdmin(Player player, byte typePet) {
+        if (player == null || !player.isAdmin()) {
+            return false;
+        }
+        return createOrReplacePet(player, typePet, player.gender);
+    }
+
+    /**
+     * Grants or replaces the chosen pet type (0..4) on a target player when requested by a valid admin.
+     */
+    public boolean grantPetToTargetForAdmin(Player admin, Player target, byte typePet) {
+        if (admin == null || !admin.isAdmin()) {
+            return false;
+        }
+        if (target == null || target.beforeDispose || target.nPoint == null) {
+            if (admin.getSession() != null) {
+                Service.gI().sendThongBao(admin, "Người chơi đã offline hoặc không hợp lệ");
+            }
+            return false;
+        }
+        boolean ok = createOrReplacePet(target, typePet, target.gender);
+        if (ok && !target.equals(admin) && admin.getSession() != null) {
+            Service.gI().sendThongBao(admin,
+                    "Đã cấp đệ tử " + getPetTypeDisplayName(typePet) + " cho " + target.name);
+        }
+        return ok;
+    }
+
+    /**
+     * Grants 1 Mabu Egg (568) into the target player's bag when requested by a valid admin.
+     */
+    public boolean grantMabuEggToTargetForAdmin(Player admin, Player target) {
+        if (admin == null || !admin.isAdmin()) {
+            return false;
+        }
+        if (target == null || target.beforeDispose || target.inventory == null) {
+            if (admin.getSession() != null) {
+                Service.gI().sendThongBao(admin, "Người chơi đã offline hoặc không hợp lệ");
+            }
+            return false;
+        }
+        Item egg = ItemService.gI().createNewItem(MABU_EGG_ITEM_ID, 1);
+        if (egg == null || egg.template == null) {
+            if (admin.getSession() != null) {
+                Service.gI().sendThongBao(admin, "Không tìm thấy mẫu vật phẩm Trứng Mabư");
+            }
+            return false;
+        }
+        boolean added;
+        synchronized (target.inventory) {
+            added = InventoryService.gI().addItemBag(target, egg);
+        }
+        if (!added) {
+            if (admin.getSession() != null) {
+                Service.gI().sendThongBao(admin, "Hành trang của " + target.name + " đã đầy");
+            }
+            return false;
+        }
+        InventoryService.gI().sendItemBags(target);
+        if (target.getSession() != null) {
+            Service.gI().sendThongBao(target, "Bạn vừa nhận được Quả Trứng Mabư, hãy sử dụng rồi về nhà ấp nở");
+        }
+        if (!target.equals(admin) && admin.getSession() != null) {
+            Service.gI().sendThongBao(admin, "Đã phát Quả Trứng Mabư cho " + target.name);
+        }
+        return true;
+    }
+
+    /**
+     * Synchronously cleans up any active/fused pet, creates the requested pet type (0..4), and joins the master's zone.
+     */
+    public boolean createOrReplacePet(Player player, byte typePet, int gender) {
+        if (player == null || typePet < 0 || typePet >= PET_TYPE_LABELS.length) {
+            return false;
+        }
+        byte normalizedGender = (byte) (gender >= 0 && gender <= 2
+                ? gender
+                : (player.gender >= 0 && player.gender <= 2 ? player.gender : 0));
+
+        synchronized (player) {
+            if (player.pet != null) {
+                if (player.fusion != null && player.fusion.typeFusion != ConstPlayer.NON_FUSION) {
+                    if (player.zone != null) {
+                        player.pet.unFusion();
+                    } else {
+                        player.fusion.typeFusion = ConstPlayer.NON_FUSION;
+                    }
+                }
+                player.pet.beforeDispose = true;
+                player.pet.dispose();
+                player.pet = null;
+            }
+            createNewPet(player, typePet == 1, typePet == 2, typePet == 3, typePet == 4, normalizedGender);
+            if (player.zone != null && player.pet != null) {
+                player.pet.joinMapMaster();
+            }
+        }
+
+        if (player.getSession() != null) {
+            Service.gI().sendThongBao(player, "Đã nhận đệ tử " + PET_TYPE_LABELS[typePet]);
+            if (player.pet != null && player.zone != null && player.zone.equals(player.pet.zone)) {
+                Service.gI().chatJustForMe(player, player.pet,
+                        typePet == 0 ? "Xin hãy thu nhận làm đệ tử" : "Oa oa oa...");
+            }
+        }
+        return true;
+    }
+
+    public void createBeerusPet(Player player, int gender, byte... limitPower) {
+        new Thread(() -> {
+            try {
+                createNewPet(player, false, true, false, false, (byte) gender);
+                if (limitPower != null && limitPower.length == 1) {
+                    player.pet.nPoint.limitPower = limitPower[0];
+                }
+                Thread.sleep(1000);
+                Service.gI().chatJustForMe(player, player.pet, "Oa oa oa...");
+            } catch (Exception e) {
+            }
+        }).start();
+    }
 
     public void createMabuPet(Player player, int gender, byte... limitPower) {
         new Thread(() -> {

@@ -1,9 +1,19 @@
+import combine.CheTaoTrangBiThienSu;
+import combine.CombineService;
 import consts.ConstMap;
 import consts.ConstNpc;
 import consts.ConstPlayer;
+import data.DataGame;
+import data.IconProvider;
 import data.ImageRequestPolicy;
 import data.JdbcExecutor;
 import data.JdbcTransaction;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.util.Arrays;
+import java.util.Comparator;
+import javax.imageio.ImageIO;
 import database.ConsignShopDAO;
 import database.HistoryTransactionDAO;
 import database.GiftCodeDAO;
@@ -32,16 +42,25 @@ import java.util.List;
 import java.util.Map;
 import network.Message;
 import network.MySession;
+import npc.MabuEgg;
 import npc.MagicTree;
 import npc.Npc;
 import npc.NpcFactory;
 import npc.NpcOpenPolicy;
 import npc.OttSettlement;
+import npc.list.QuaTrung;
+import player.Pet;
 import player.Player;
+import player.system.Template.SkillTemplate;
+import services.PetService;
+import skill.NClass;
+import skill.Skill;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import item.Item;
@@ -59,12 +78,15 @@ import player.Inventory;
 import player.system.GiftCode;
 import player.system.GiftCodeRewardPlan;
 import player.PointUpgradeCost;
+import services.SubMenuService;
 import services.func.Input;
 import services.func.LuckyRound;
 import services.func.TradeSettlement;
 import services.func.TradeApproval;
 import services.func.TradePersistence;
+import services.func.UseItem;
 import server.Client;
+import server.Maintenance;
 import server.Manager;
 import shop.ShopCostPayment;
 import player.system.Template.AchievementQuest;
@@ -97,6 +119,11 @@ public final class TestSuite {
             testPvpAndOttSettlement();
             testNpcOpenPolicyAndDistance();
             testConsignShopPersistenceAndConcurrency();
+            testMaintenanceCountdown();
+            testAngelEquipmentCrafting();
+            testIconProviderAndMapAssets();
+            testAdminPetSelectionMenu();
+            testAdminTargetPetAndEggHatching();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -1973,6 +2000,836 @@ public final class TestSuite {
         };
         return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
                 new Class<?>[]{Connection.class}, handler);
+    }
+
+    private static void testMaintenanceCountdown() throws Exception {
+        check(!Maintenance.gI().startAfter(0, TimeUnit.SECONDS), "zero duration maintenance rejected");
+        check(!Maintenance.gI().startAfter(-30, TimeUnit.SECONDS), "negative duration maintenance rejected");
+        check(!Maintenance.gI().startAfter(30, null), "null time unit rejected");
+        check(!Maintenance.isRunning, "rejected maintenance keeps Maintenance.isRunning false");
+        check(!Maintenance.isScheduled, "rejected maintenance keeps Maintenance.isScheduled false");
+
+        // 2 seconds
+        AtomicLong clock2 = new AtomicLong(1_000_000L);
+        List<String> msg2 = new ArrayList<>();
+        AtomicInteger close2 = new AtomicInteger();
+        Maintenance m2 = Maintenance.createForTest(clock2::get, clock2::addAndGet, msg2::add, close2::incrementAndGet);
+        check(m2.runCountdownBlocking(2, TimeUnit.SECONDS), "2s countdown completes");
+        equal(1, close2.get(), "2s countdown triggers shutdown once");
+        equal(2, msg2.size(), "2s countdown emits 2 messages");
+        equal("Hệ thống sẽ bảo trì sau 2 giây nữa", msg2.get(0), "2s first notice matches");
+        equal("Hệ thống sẽ bảo trì sau 1 giây nữa", msg2.get(1), "2s final notice matches");
+
+        // 30 seconds + verify player continues updating during notice period
+        AtomicLong clock30 = new AtomicLong(5_000_000L);
+        List<String> msg30 = new ArrayList<>();
+        AtomicInteger close30 = new AtomicInteger();
+        AtomicBoolean playerUpdatedDuringNotice = new AtomicBoolean(false);
+        Player activePlayer = new Player();
+        activePlayer.id = 9601;
+        activePlayer.name = "NoticeActivePlayer";
+        final Maintenance[] holder30 = new Maintenance[1];
+        holder30[0] = Maintenance.createForTest(
+                clock30::get,
+                ms -> {
+                    if (!Maintenance.isRunning && holder30[0].isCountingDown() && !holder30[0].isMaintenanceRunning()) {
+                        activePlayer.update();
+                        playerUpdatedDuringNotice.set(true);
+                    }
+                    clock30.addAndGet(ms);
+                },
+                msg30::add,
+                close30::incrementAndGet);
+        check(holder30[0].runCountdownBlocking(30, TimeUnit.SECONDS), "30s countdown completes");
+        equal(1, close30.get(), "30s countdown triggers shutdown once");
+        equal(30, msg30.size(), "30s countdown does not hardcode 2s");
+        equal("Hệ thống sẽ bảo trì sau 30 giây nữa", msg30.get(0), "30s first notice matches");
+        equal("Hệ thống sẽ bảo trì sau 1 giây nữa", msg30.get(29), "30s final notice matches");
+        check(playerUpdatedDuringNotice.get(), "players stay active while counting down");
+        check(holder30[0].isMaintenanceRunning(), "instance marks running after countdown finishes");
+
+        // 60 seconds
+        AtomicLong clock60 = new AtomicLong(10_000_000L);
+        List<String> msg60 = new ArrayList<>();
+        AtomicInteger close60 = new AtomicInteger();
+        Maintenance m60 = Maintenance.createForTest(clock60::get, clock60::addAndGet, msg60::add, close60::incrementAndGet);
+        check(m60.runCountdownBlocking(60, TimeUnit.SECONDS), "60s countdown completes");
+        equal(1, close60.get(), "60s countdown triggers shutdown once");
+        equal(60, msg60.size(), "60s countdown emits 60 notices");
+        equal("Hệ thống sẽ bảo trì sau 1 phút nữa hãy thoát game ngay để tránh mất mát vật phẩm.",
+                msg60.get(0), "60s first notice matches 1 minute warning");
+        equal("Hệ thống sẽ bảo trì sau 59 giây nữa", msg60.get(1), "60s second notice steps to 59s");
+        equal("Hệ thống sẽ bảo trì sau 1 giây nữa", msg60.get(59), "60s final notice matches 1s");
+
+        // 120 seconds (2 minutes -> 1 minute -> 59..1)
+        AtomicLong clock120 = new AtomicLong(20_000_000L);
+        List<String> msg120 = new ArrayList<>();
+        AtomicInteger close120 = new AtomicInteger();
+        Maintenance m120 = Maintenance.createForTest(clock120::get, clock120::addAndGet, msg120::add, close120::incrementAndGet);
+        check(m120.runCountdownBlocking(120, TimeUnit.SECONDS), "120s countdown completes");
+        equal(1, close120.get(), "120s countdown triggers shutdown once");
+        equal(61, msg120.size(), "120s countdown emits 2m, 1m, and 59..1s notices");
+        equal("Hệ thống sẽ bảo trì sau 2 phút nữa", msg120.get(0), "120s first notice announces 2 minutes");
+        equal("Hệ thống sẽ bảo trì sau 1 phút nữa hãy thoát game ngay để tránh mất mát vật phẩm.",
+                msg120.get(1), "120s transitions cleanly to 1 minute milestone");
+        equal("Hệ thống sẽ bảo trì sau 1 giây nữa", msg120.get(60), "120s final notice matches 1s");
+
+        // Deadline calculation recovers after a simulated 95s stall during a 120s countdown
+        AtomicLong clockStall = new AtomicLong(30_000_000L);
+        List<String> msgStall = new ArrayList<>();
+        AtomicInteger closeStall = new AtomicInteger();
+        AtomicBoolean stalledOnce = new AtomicBoolean(false);
+        Maintenance mStall = Maintenance.createForTest(
+                clockStall::get,
+                ms -> {
+                    if (stalledOnce.compareAndSet(false, true)) {
+                        clockStall.addAndGet(95_000L);
+                    } else {
+                        clockStall.addAndGet(ms);
+                    }
+                },
+                msgStall::add,
+                closeStall::incrementAndGet);
+        check(mStall.runCountdownBlocking(120, TimeUnit.SECONDS), "stalled countdown finishes cleanly");
+        equal(1, closeStall.get(), "stalled countdown triggers shutdown once");
+        equal(26, msgStall.size(), "deadline jump skips elapsed 1m..26s milestones cleanly");
+        equal("Hệ thống sẽ bảo trì sau 2 phút nữa", msgStall.get(0), "stalled initial notice starts at 2 minutes");
+        equal("Hệ thống sẽ bảo trì sau 25 giây nữa", msgStall.get(1), "stalled next notice reflects real remaining 25s");
+
+        // Legacy start(30) delegates in seconds, concurrent duplicate calls and startImmediately shutdown once
+        AtomicInteger closeRace = new AtomicInteger();
+        CountDownLatch gate = new CountDownLatch(1);
+        CountDownLatch enteredWait = new CountDownLatch(1);
+        AtomicLong clockRace = new AtomicLong(40_000_000L);
+        Maintenance mRace = Maintenance.createForTest(
+                clockRace::get,
+                ms -> {
+                    enteredWait.countDown();
+                    Thread.sleep(5_000L);
+                    clockRace.addAndGet(ms);
+                },
+                msg -> {},
+                closeRace::incrementAndGet);
+        AtomicInteger acceptedCount = new AtomicInteger();
+        Thread r1 = new Thread(() -> {
+            try {
+                gate.await();
+                if (mRace.startAfter(30, TimeUnit.SECONDS)) {
+                    acceptedCount.incrementAndGet();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        Thread r2 = new Thread(() -> {
+            try {
+                gate.await();
+                if (mRace.startAfter(30, TimeUnit.SECONDS)) {
+                    acceptedCount.incrementAndGet();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        r1.start();
+        r2.start();
+        gate.countDown();
+        r1.join();
+        r2.join();
+        equal(1, acceptedCount.get(), "concurrent startAfter accepts only one schedule");
+        check(enteredWait.await(2, TimeUnit.SECONDS), "scheduled worker started countdown");
+        mRace.start(60);
+        mRace.startNew(120);
+        mRace.startImmediately();
+        mRace.startImmediately();
+        equal(1, closeRace.get(), "startImmediately triggers shutdown once and cancels pending countdown");
+
+        String commandSource = Files.readString(Path.of("src/server/Command.java"));
+        String npcFactorySource = Files.readString(Path.of("src/npc/NpcFactory.java"));
+        check(commandSource.contains("\"Bảo trì\\n30 giây\""), "admin menu labels maintenance duration clearly");
+        check(npcFactorySource.contains("Maintenance.gI().startAfter(30, TimeUnit.SECONDS)"),
+                "NpcFactory schedules 30 SECONDS explicitly");
+    }
+
+    private static void testAngelEquipmentCrafting() throws Exception {
+        installDummyTemplates();
+        Manager.ITEM_TEMPLATES.get(1071).gender = 0;
+        Manager.ITEM_TEMPLATES.get(1072).gender = 1;
+        Manager.ITEM_TEMPLATES.get(1073).gender = 2;
+        Manager.ITEM_TEMPLATES.get(1084).gender = 0;
+        Manager.ITEM_TEMPLATES.get(1085).gender = 1;
+        Manager.ITEM_TEMPLATES.get(1086).gender = 2;
+
+        try {
+            Player player = new Player();
+            player.id = 9701;
+            player.name = "AngelCrafter";
+            player.gender = 0;
+            player.idMark.setLoadedAllDataPlayer(true);
+            giveEmptyBagSlots(player, 6);
+
+            Item formula = services.ItemService.gI().createNewItem((short) 1084, 1); // CT VIP TD
+            Item fragment998 = services.ItemService.gI().createNewItem((short) 1070, 998); // Manh gang thieu 1
+            Item upgradeStone = services.ItemService.gI().createNewItem((short) 1078, 1); // Da nang cap 5 (+5% -> 95%)
+            Item luckStone = services.ItemService.gI().createNewItem((short) 1083, 1); // Da may man 5 (+25% -> 30%)
+            player.inventory.itemsBag.set(0, formula);
+            player.inventory.itemsBag.set(1, fragment998);
+            player.inventory.itemsBag.set(2, upgradeStone);
+            player.inventory.itemsBag.set(3, luckStone);
+            player.inventory.gold = 50_000_000L;
+
+            Npc whisMock = new Npc(154, 1, 100, 100, ConstNpc.WHIS, 0) {
+                @Override
+                public void openBaseMenu(Player p) {
+                }
+
+                @Override
+                public void confirmMenu(Player p, int select) {
+                }
+            };
+            player.idMark.setNpcChose(whisMock);
+            player.combineNew.setTypeCombine(CombineService.CHE_TAO_TRANG_BI_THIEN_SU);
+
+            // 1. Preview with 998 fragments -> rejected, keeps gold and items untouched
+            CombineService.gI().showInfoCombine(player, new int[]{0, 1, 2, 3});
+            equal(ConstNpc.IGNORE_MENU, player.idMark.getIndexMenu(), "998 fragments preview sets IGNORE_MENU");
+            equal(50_000_000L, player.inventory.gold, "preview with 998 fragments does not charge gold");
+            equal(998, fragment998.quantity, "preview with 998 fragments does not consume fragments");
+
+            // 2. Preview with valid 999 fragments called repeatedly -> ONLY displays menu, never mutates gold/bag
+            fragment998.quantity = 999;
+            CombineService.gI().showInfoCombine(player, new int[]{0, 1, 2, 3});
+            equal(CombineService.CHE_TAO_TRANG_BI_THIEN_SU, player.idMark.getIndexMenu(),
+                    "valid preview opens craft confirmation menu");
+            CombineService.gI().showInfoCombine(player, new int[]{0, 1, 2, 3});
+            equal(50_000_000L, player.inventory.gold, "repeated preview never charges gold");
+            equal(1, formula.quantity, "repeated preview preserves formula");
+            equal(999, fragment998.quantity, "repeated preview preserves 999 fragments");
+            equal(1, upgradeStone.quantity, "repeated preview preserves upgrade stone");
+            equal(1, luckStone.quantity, "repeated preview preserves luck stone");
+
+            // Switching / duplicate index rejected safely
+            CombineService.gI().showInfoCombine(player, new int[]{0, 0, 1, 2, 99, -1});
+            equal(3, player.combineNew.itemsCombine.size(), "duplicate/out-of-bounds indices ignored safely");
+            CheTaoTrangBiThienSu.CraftPlan dupPlan = CheTaoTrangBiThienSu.inspectRecipe(player);
+            check(!dupPlan.validMaterials(), "incomplete 3-item selection rejected");
+
+            // Restore valid 4-item selection for crafting tests
+            CombineService.gI().showInfoCombine(player, new int[]{0, 1, 2, 3});
+
+            // 3. Insufficient gold -> rejected cleanly
+            player.inventory.gold = 9_999_999L;
+            CombineService.gI().showInfoCombine(player, new int[]{0, 1, 2, 3});
+            equal(ConstNpc.IGNORE_MENU, player.idMark.getIndexMenu(), "insufficient gold preview disables confirm menu");
+            AtomicBoolean autoCommit = new AtomicBoolean(true);
+            AtomicBoolean connClosed = new AtomicBoolean(false);
+            AtomicInteger updates = new AtomicInteger();
+            AtomicInteger commits = new AtomicInteger();
+            AtomicInteger rollbacks = new AtomicInteger();
+            CheTaoTrangBiThienSu.ConnectionSupplier okDb = () -> fakeTradeConnection(
+                    autoCommit, connClosed, updates, commits, rollbacks, -1);
+            equal(CheTaoTrangBiThienSu.CraftResult.REJECTED,
+                    CheTaoTrangBiThienSu.craft(player, okDb, (a, b) -> 0),
+                    "craft rejected when gold < 10M");
+            equal(9_999_999L, player.inventory.gold, "rejected insufficient gold stays untouched");
+
+            // 4. Full bag (0 empty slots) -> rejected cleanly
+            player.inventory.gold = 50_000_000L;
+            player.inventory.itemsBag.set(4, services.ItemService.gI().createNewItem((short) 19, 1));
+            player.inventory.itemsBag.set(5, services.ItemService.gI().createNewItem((short) 19, 1));
+            equal(CheTaoTrangBiThienSu.CraftResult.REJECTED,
+                    CheTaoTrangBiThienSu.craft(player, okDb, (a, b) -> 0),
+                    "craft rejected when bag has 0 empty slots");
+            equal(50_000_000L, player.inventory.gold, "full bag rejection leaves gold untouched");
+            equal(0, commits.get(), "full bag rejection performs no DB commit");
+            player.inventory.itemsBag.set(5, services.ItemService.gI().createItemNull()); // 1 empty slot
+
+            // 5. DB failure -> rolls back cleanly and preserves RAM state
+            AtomicInteger failUpdates = new AtomicInteger();
+            AtomicInteger failCommits = new AtomicInteger();
+            AtomicInteger failRollbacks = new AtomicInteger();
+            CheTaoTrangBiThienSu.ConnectionSupplier failingDb = () -> fakeTradeConnection(
+                    new AtomicBoolean(true), new AtomicBoolean(), failUpdates, failCommits, failRollbacks, 1);
+            equal(CheTaoTrangBiThienSu.CraftResult.DB_ERROR,
+                    CheTaoTrangBiThienSu.craft(player, failingDb, (a, b) -> 0),
+                    "DB write failure returns DB_ERROR");
+            equal(1, failRollbacks.get(), "DB write failure triggers JDBC rollback");
+            equal(0, failCommits.get(), "DB write failure never commits");
+            equal(50_000_000L, player.inventory.gold, "DB rollback keeps gold untouched");
+            equal(999, player.inventory.itemsBag.get(1).quantity, "DB rollback keeps 999 fragments");
+
+            // 6. Combat stat +15% scaling check without scaling option 21 or 30
+            Item testGloves = services.ItemService.gI().DoThienSu(1054, 0);
+            int baseAttack = testGloves.itemOptions.stream()
+                    .filter(op -> op.optionTemplate.id == 0).findFirst().get().param;
+            int baseReqPower = testGloves.itemOptions.stream()
+                    .filter(op -> op.optionTemplate.id == 21).findFirst().get().param;
+            int baseNoTrade = testGloves.itemOptions.stream()
+                    .filter(op -> op.optionTemplate.id == 30).findFirst().get().param;
+            CheTaoTrangBiThienSu.applyCombatStatBonus(testGloves, 15);
+            int scaledAttack = testGloves.itemOptions.stream()
+                    .filter(op -> op.optionTemplate.id == 0).findFirst().get().param;
+            int afterReqPower = testGloves.itemOptions.stream()
+                    .filter(op -> op.optionTemplate.id == 21).findFirst().get().param;
+            int afterNoTrade = testGloves.itemOptions.stream()
+                    .filter(op -> op.optionTemplate.id == 30).findFirst().get().param;
+            equal(baseAttack + baseAttack * 15 / 100, scaledAttack,
+                    "glove combat attack (option 0) scales by +15%");
+            equal(baseReqPower, afterReqPower, "requirement option 21 must NOT be scaled");
+            equal(baseNoTrade, afterNoTrade, "non-tradable flag option 30 must NOT be scaled");
+
+            int[][] angelTypeChecks = {{1048, 47}, {1051, 22}, {1054, 0}, {1057, 23}, {1060, 14}};
+            for (int[] pair : angelTypeChecks) {
+                Item piece = services.ItemService.gI().DoThienSu(pair[0], 0);
+                int beforeStat = piece.itemOptions.stream()
+                        .filter(op -> op.optionTemplate.id == pair[1]).findFirst().get().param;
+                CheTaoTrangBiThienSu.applyCombatStatBonus(piece, 0);
+                int zeroBonusStat = piece.itemOptions.stream()
+                        .filter(op -> op.optionTemplate.id == pair[1]).findFirst().get().param;
+                equal(beforeStat, zeroBonusStat, "0% bonus preserves stat on item " + pair[0]);
+                CheTaoTrangBiThienSu.applyCombatStatBonus(piece, 15);
+                int maxBonusStat = piece.itemOptions.stream()
+                        .filter(op -> op.optionTemplate.id == pair[1]).findFirst().get().param;
+                equal(beforeStat + beforeStat * 15 / 100, maxBonusStat, "15% bonus scales stat on item " + pair[0]);
+                equal(30, piece.itemOptions.stream().filter(op -> op.optionTemplate.id == 21).findFirst().get().param,
+                        "option 21 stays 30 on item " + pair[0]);
+                equal(1, piece.itemOptions.stream().filter(op -> op.optionTemplate.id == 30).findFirst().get().param,
+                        "option 30 stays 1 on item " + pair[0]);
+            }
+
+            // 7. Successful craft (successRoll = 0 < 95, bonus = 15%, luckRoll = 99 >= 30) + repeat confirm rejected
+            commits.set(0);
+            updates.set(0);
+            int[] seq = {0, 15, 99};
+            AtomicInteger seqIdx = new AtomicInteger();
+            CheTaoTrangBiThienSu.RandomSource successRng = (min, max) -> {
+                int val = seq[Math.min(seqIdx.getAndIncrement(), seq.length - 1)];
+                return Math.max(min, Math.min(max, val));
+            };
+            equal(CheTaoTrangBiThienSu.CraftResult.SUCCESS,
+                    CheTaoTrangBiThienSu.craft(player, okDb, successRng),
+                    "valid Angel craft succeeds cleanly");
+            equal(40_000_000L, player.inventory.gold, "successful craft deducts 10M gold");
+            equal(1, commits.get(), "successful craft commits 1 DB transaction");
+            check(player.inventory.itemsBag.stream().noneMatch(it -> it != null && it.isNotNullItem() && it.template.id == 1084),
+                    "formula consumed from bag");
+            check(player.inventory.itemsBag.stream().noneMatch(it -> it != null && it.isNotNullItem() && it.template.id == 1070),
+                    "999 fragments consumed from bag");
+            check(player.inventory.itemsBag.stream().noneMatch(it -> it != null && it.isNotNullItem() && it.template.id == 1078),
+                    "upgrade stone consumed from bag");
+            check(player.inventory.itemsBag.stream().noneMatch(it -> it != null && it.isNotNullItem() && it.template.id == 1083),
+                    "luck stone consumed from bag");
+            check(player.combineNew.itemsCombine.isEmpty(), "itemsCombine cleared after craft");
+            Item crafted = player.inventory.itemsBag.stream()
+                    .filter(it -> it != null && it.isNotNullItem() && it.template.id == 1054)
+                    .findFirst().orElse(null);
+            check(crafted != null, "TD Angel gloves (1054) placed into bag");
+            equal(30, crafted.itemOptions.stream().filter(o -> o.optionTemplate.id == 21).findFirst().get().param,
+                    "crafted item preserves requirement option 21 = 30");
+
+            // Repeat confirmation immediately rejected
+            equal(CheTaoTrangBiThienSu.CraftResult.REJECTED,
+                    CheTaoTrangBiThienSu.craft(player, okDb, successRng),
+                    "duplicate confirmation after craft is rejected");
+            equal(40_000_000L, player.inventory.gold, "duplicate confirmation leaves gold untouched");
+
+            // 8. Craft failure consumes fee + materials cleanly without adding Angel item
+            player.inventory.itemsBag.set(0, services.ItemService.gI().createNewItem((short) 1071, 1)); // CT thuong TD
+            player.inventory.itemsBag.set(1, services.ItemService.gI().createNewItem((short) 1066, 1000)); // 1000 Manh ao
+            player.inventory.itemsBag.set(2, services.ItemService.gI().createNewItem((short) 1074, 1)); // Da NC 1 (91%)
+            player.inventory.itemsBag.set(3, services.ItemService.gI().createNewItem((short) 1079, 1)); // Da MM 1
+            CombineService.gI().showInfoCombine(player, new int[]{0, 1, 2, 3});
+            commits.set(0);
+            equal(CheTaoTrangBiThienSu.CraftResult.FAILURE_CONSUMED,
+                    CheTaoTrangBiThienSu.craft(player, okDb, (min, max) -> 95), // 95 >= 91 -> fail
+                    "failed Angel craft roll returns FAILURE_CONSUMED");
+            equal(30_000_000L, player.inventory.gold, "failed craft charges 10M gold fee");
+            int remainingFragments = player.inventory.itemsBag.stream()
+                    .filter(it -> it != null && it.isNotNullItem() && it.template.id == 1066)
+                    .mapToInt(it -> it.quantity)
+                    .sum();
+            equal(1, remainingFragments, "failed craft deducts exactly 999 of 1000 fragments");
+            equal(1, commits.get(), "failed craft persists fee and material consumption");
+            check(player.inventory.itemsBag.stream().noneMatch(it -> it != null && it.isNotNullItem() && it.template.id == 1048),
+                    "failed craft creates no Angel armor (1048)");
+        } finally {
+            Manager.NPCS.clear();
+            Manager.ITEM_TEMPLATES.clear();
+            Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
+    }
+
+    private static byte[] createSolidPng(int width, int height, int argb) throws IOException {
+        BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                img.setRGB(x, y, argb);
+            }
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        check(ImageIO.write(img, "png", out), "synthetic PNG encoded");
+        return out.toByteArray();
+    }
+
+    private static void testIconProviderAndMapAssets() throws IOException {
+        Path tempRoot = Files.createTempDirectory("nro-icon-provider-");
+        try {
+            Path x2Dir = Files.createDirectories(tempRoot.resolve("x2"));
+            Path x4Dir = Files.createDirectories(tempRoot.resolve("x4"));
+
+            byte[] ref60x36 = createSolidPng(60, 36, 0xFF33AA55);
+            Files.write(x4Dir.resolve("10.png"), ref60x36);
+
+            byte[] ref1x1 = createSolidPng(1, 1, 0xFFFF0000);
+            Files.write(x4Dir.resolve("11.png"), ref1x1);
+
+            byte[] exactX2 = new byte[]{9, 8, 7, 6};
+            Files.write(x2Dir.resolve("12.png"), exactX2);
+            Files.write(x4Dir.resolve("12.png"), ref60x36);
+
+            Files.write(x4Dir.resolve("13.png"), new byte[]{1, 2, 3, 4}); // corrupt PNG
+            Files.write(x4Dir.resolve("20.png"), ref60x36);
+
+            IconProvider provider = new IconProvider(tempRoot, 2);
+
+            // 1. x4 returns original bytes unmodified
+            check(Arrays.equals(ref60x36, provider.loadIcon(4, 10)), "x4 icon returns exact reference bytes");
+
+            // 2. Existing x2 takes priority over x4 fallback
+            check(Arrays.equals(exactX2, provider.loadIcon(2, 12)), "existing x2 asset takes precedence");
+
+            // 3. Fallback scaling 1:2:3:4 from x4
+            byte[] scaled1 = provider.loadIcon(1, 10);
+            BufferedImage img1 = scaled1 == null ? null : ImageIO.read(new ByteArrayInputStream(scaled1));
+            check(img1 != null, "x1 fallback PNG decodes");
+            equal(15, img1.getWidth(), "x1 width scaled 1/4 of 60");
+            equal(9, img1.getHeight(), "x1 height scaled 1/4 of 36");
+
+            byte[] scaled2 = provider.loadIcon(2, 10);
+            BufferedImage img2 = scaled2 == null ? null : ImageIO.read(new ByteArrayInputStream(scaled2));
+            check(img2 != null, "x2 fallback PNG decodes");
+            equal(30, img2.getWidth(), "x2 width scaled 2/4 of 60");
+            equal(18, img2.getHeight(), "x2 height scaled 2/4 of 36");
+
+            byte[] scaled3 = provider.loadIcon(3, 10);
+            BufferedImage img3 = scaled3 == null ? null : ImageIO.read(new ByteArrayInputStream(scaled3));
+            check(img3 != null, "x3 fallback PNG decodes");
+            equal(45, img3.getWidth(), "x3 width scaled 3/4 of 60");
+            equal(27, img3.getHeight(), "x3 height scaled 3/4 of 36");
+
+            // Cache size strictly capped at 2 (requests for 10@x1, 10@x2, 10@x3 keep newest 2)
+            equal(2, provider.cachedCount(), "scaled cache bounded to maxCacheEntries");
+            check(Arrays.equals(scaled2, provider.loadIcon(2, 10)), "cached x2 bytes remain consistent");
+
+            // 4. Tiny 1x1 clamps cleanly to >= 1x1 at x1
+            BufferedImage tiny = ImageIO.read(new ByteArrayInputStream(provider.loadIcon(1, 11)));
+            equal(1, tiny.getWidth(), "tiny width clamps to minimum 1px");
+            equal(1, tiny.getHeight(), "tiny height clamps to minimum 1px");
+
+            // 5. Invalid zoom, negative ID, missing icon, corrupt PNG, missing root safely return null
+            equal(null, provider.loadIcon(0, 10), "zoom 0 rejected cleanly");
+            equal(null, provider.loadIcon(5, 10), "zoom 5 rejected cleanly");
+            equal(null, provider.loadIcon(2, -1), "negative icon ID rejected cleanly");
+            equal(null, provider.loadIcon(2, 999999), "missing icon returns null");
+            equal(null, provider.loadIcon(2, 13), "corrupt x4 PNG returns null safely");
+            equal(null, new IconProvider(tempRoot.resolve("nonexistent")).loadIcon(2, 10), "missing root returns null");
+
+            // 6. Real repo assets: IconProvider.DEFAULT + DataGame.sendIcon + map binary integrity
+            byte[] realAvatarX2 = IconProvider.DEFAULT.loadIcon(2, 6); // 60x36 in data/icon/x4
+            BufferedImage avatarImg = realAvatarX2 == null ? null : ImageIO.read(new ByteArrayInputStream(realAvatarX2));
+            check(avatarImg != null && avatarImg.getWidth() == 30 && avatarImg.getHeight() == 18,
+                    "real icon 6 (60x36) scales cleanly to 30x18 for zoomLevel=2");
+
+            byte[] realPartX2 = IconProvider.DEFAULT.loadIcon(2, 545); // 224x304 in data/icon/x4
+            BufferedImage partImg = realPartX2 == null ? null : ImageIO.read(new ByteArrayInputStream(realPartX2));
+            check(partImg != null && partImg.getWidth() == 112 && partImg.getHeight() == 152,
+                    "real icon 545 (224x304) scales cleanly to 112x152 for zoomLevel=2");
+
+            DataGame.sendIcon(null, 6);
+            try (ServerSocket listener = new ServerSocket(0);
+                 Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+                 Socket accepted = listener.accept()) {
+                AtomicReference<Message> captured = new AtomicReference<>();
+                MySession session = new MySession(client) {
+                    @Override
+                    public void sendMessage(Message msg) {
+                        captured.set(new Message(msg.command, msg.getData()));
+                    }
+                };
+                session.zoomLevel = 2;
+                DataGame.sendIcon(session, 6);
+                Message sent = captured.get();
+                check(sent != null, "DataGame.sendIcon sends packet at zoomLevel=2");
+                equal((byte) -67, sent.command, "DataGame.sendIcon uses command -67");
+                try (DataInputStream dis = sent.reader()) {
+                    equal(6, dis.readInt(), "packet carries requested icon id 6");
+                    int pngLen = dis.readInt();
+                    check(pngLen > 8, "packet carries non-empty PNG payload");
+                    byte[] payload = new byte[pngLen];
+                    dis.readFully(payload);
+                    BufferedImage sentImg = ImageIO.read(new ByteArrayInputStream(payload));
+                    check(sentImg != null && sentImg.getWidth() == 30 && sentImg.getHeight() == 18,
+                            "packet payload decodes as 30x18 PNG");
+                }
+
+                captured.set(null);
+                DataGame.sendIcon(session, 999999);
+                equal(null, captured.get(), "missing icon sends no -67 packet instead of corrupt length");
+            }
+
+            // Spot-check real map effect & background binary files (maps 0..5)
+            for (int mapId = 0; mapId <= 5; mapId++) {
+                byte[] eff = Files.readAllBytes(Path.of("data", "map", "eff_map", String.valueOf(mapId)));
+                check(eff.length >= 2, "eff_map/" + mapId + " non-empty binary");
+                byte[] bg = Files.readAllBytes(Path.of("data", "map", "item_bg_map_data", String.valueOf(mapId)));
+                check(bg.length >= 2 && (bg.length - 2) % 6 == 0, "item_bg_map_data/" + mapId + " matches 2 + 6*n format");
+            }
+        } finally {
+            try (var walk = Files.walk(tempRoot)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                    }
+                });
+            }
+        }
+    }
+
+    private static void ensureDummySkillClasses() {
+        if (Manager.NCLASS.size() >= 3) {
+            return;
+        }
+        Manager.NCLASS.clear();
+        int[] baseSkillIds = {0, 2, 4};
+        for (int c = 0; c < 3; c++) {
+            NClass nClass = new NClass();
+            nClass.classId = c;
+            nClass.name = "Class" + c;
+            for (int skillId : baseSkillIds) {
+                SkillTemplate st = new SkillTemplate();
+                st.id = (byte) skillId;
+                st.classId = c;
+                st.name = "Skill" + skillId;
+                Skill s = new Skill();
+                s.template = st;
+                s.skillId = (short) skillId;
+                s.point = 1;
+                st.skillss.add(s);
+                nClass.skillTemplatess.add(st);
+            }
+            Manager.NCLASS.add(nClass);
+        }
+    }
+
+    private static void testAdminPetSelectionMenu() throws IOException {
+        ensureDummySkillClasses();
+        Manager.NPCS.clear();
+        NpcFactory.createNpcConMeo();
+        Npc conMeo = NpcManager.getNpc(ConstNpc.CON_MEO);
+        check(conMeo != null, "CON_MEO created for admin pet test");
+
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<Message> outbound = new ArrayList<>();
+            MySession session = new MySession(client) {
+                @Override
+                public void sendMessage(Message msg) {
+                    outbound.add(new Message(msg.command, msg.getData()));
+                }
+            };
+            session.isAdmin = false;
+
+            Player player = new Player();
+            player.id = 9801;
+            player.isPlayer = true;
+            player.name = "AdminPetTester";
+            player.gender = ConstPlayer.TRAI_DAT;
+            player.setSession(session);
+
+            // 1. Non-admin cannot open pet menu or confirm pet grant
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN);
+            conMeo.confirmMenu(player, 1);
+            equal(ConstNpc.MENU_ADMIN, player.idMark.getIndexMenu(), "non-admin cannot switch to MENU_ADMIN_PET");
+            check(player.pet == null, "non-admin gets no pet from MENU_ADMIN");
+
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+            conMeo.confirmMenu(player, 3);
+            check(player.pet == null, "non-admin denied in MENU_ADMIN_PET");
+
+            // 2. Valid admin clicking "Đệ tử" opens MENU_ADMIN_PET listing all 5 types + Close
+            session.isAdmin = true;
+            outbound.clear();
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN);
+            conMeo.confirmMenu(player, 1);
+            equal(ConstNpc.MENU_ADMIN_PET, player.idMark.getIndexMenu(), "admin opens MENU_ADMIN_PET");
+            check(player.pet == null, "opening MENU_ADMIN_PET does not mutate pet");
+            Message menuMsg = outbound.stream().filter(m -> m.command == 32).findFirst().orElse(null);
+            check(menuMsg != null, "MENU_ADMIN_PET menu packet sent");
+            try (DataInputStream dis = menuMsg.reader()) {
+                equal((short) ConstNpc.CON_MEO, dis.readShort(), "menu owned by CON_MEO");
+                String say = dis.readUTF();
+                check(say.contains("Chọn loại đệ tử"), "menu prompt instructs admin to choose pet type");
+                equal((byte) 6, dis.readByte(), "menu displays all 5 pet types plus Close");
+                equal("Đệ tử\nthường", dis.readUTF(), "option 0 is normal pet");
+                equal("Đệ tử\nMabư", dis.readUTF(), "option 1 is Mabu pet");
+                equal("Đệ tử\nBeerus", dis.readUTF(), "option 2 is Beerus pet");
+                equal("Đệ tử\nBlack Goku", dis.readUTF(), "option 3 is Black Goku pet");
+                equal("Black Goku\nRose", dis.readUTF(), "option 4 is Black Goku Rose pet");
+                equal("Đóng", dis.readUTF(), "option 5 closes menu");
+            }
+
+            // 3. Admin selects each pet type 0..4, replacing fused previous pet safely
+            byte[] expectedTypes = {0, 1, 2, 3, 4};
+            short[] expectedHeads = {285, 297, 508, 1627, 1624};
+            Pet previous = null;
+            for (int select = 0; select < expectedTypes.length; select++) {
+                if (previous != null) {
+                    player.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+                }
+                player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+                conMeo.confirmMenu(player, select);
+                Pet current = player.pet;
+                check(current != null, "pet created for admin option " + select);
+                equal(expectedTypes[select], current.typePet, "pet type matches selection " + select);
+                equal(-player.id, current.id, "pet id matches -masterId");
+                equal(expectedHeads[select], current.getHead(), "pet head matches typePet " + expectedTypes[select]);
+                check(current.getBody() > 0 && current.getLeg() > 0, "pet body and leg valid for type " + expectedTypes[select]);
+                if (previous != null) {
+                    check(previous.master == null && previous.beforeDispose && previous.nPoint == null,
+                            "previous pet disposed cleanly");
+                    equal(ConstPlayer.NON_FUSION, player.fusion.typeFusion, "fusion state reset on pet replacement");
+                }
+                previous = current;
+            }
+
+            // 4. Selecting Close (5) or out-of-range index leaves existing pet intact
+            Pet keepPet = player.pet;
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+            conMeo.confirmMenu(player, 5);
+            check(player.pet == keepPet && !keepPet.beforeDispose && keepPet.nPoint != null,
+                    "Close option leaves current pet untouched");
+
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+            conMeo.confirmMenu(player, -1);
+            conMeo.confirmMenu(player, 9);
+            check(player.pet == keepPet && !keepPet.beforeDispose && keepPet.nPoint != null,
+                    "invalid option leaves current pet untouched");
+        } finally {
+            Manager.NPCS.clear();
+        }
+    }
+
+    private static void testAdminTargetPetAndEggHatching() throws IOException {
+        ensureDummySkillClasses();
+        installDummyTemplates();
+        while (Manager.ITEM_TEMPLATES.size() <= 1800) {
+            ItemTemplate template = new ItemTemplate();
+            template.id = (short) Manager.ITEM_TEMPLATES.size();
+            template.name = "Item " + template.id;
+            template.description = "";
+            template.type = 27;
+            Manager.ITEM_TEMPLATES.add(template);
+        }
+        Manager.ITEM_TEMPLATES.get(568).name = "Quả Trứng";
+        Manager.ITEM_TEMPLATES.get(568).type = 27;
+        Manager.ITEM_TEMPLATES.get(568).isUpToUp = true;
+        Manager.ITEM_TEMPLATES.get(1774).name = "Đệ Black Goku";
+        Manager.ITEM_TEMPLATES.get(1774).type = 29;
+        Manager.ITEM_TEMPLATES.get(1774).isUpToUp = true;
+
+        Manager.NPCS.clear();
+        NpcFactory.createNpcConMeo();
+        Npc conMeo = NpcManager.getNpc(ConstNpc.CON_MEO);
+        check(conMeo != null, "CON_MEO available for target pet test");
+
+        Player target = new Player();
+        target.id = 99402;
+        target.isPlayer = true;
+        target.name = "TargetUserA";
+        target.gender = ConstPlayer.XAYDA;
+
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket adminSock = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket adminAccepted = listener.accept();
+             Socket targetSock = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket targetAccepted = listener.accept()) {
+
+            List<Message> adminOutbound = new ArrayList<>();
+            MySession adminSession = new MySession(adminSock) {
+                @Override
+                public void sendMessage(Message msg) {
+                    adminOutbound.add(new Message(msg.command, msg.getData()));
+                }
+            };
+            adminSession.userId = 99401;
+            adminSession.isAdmin = false;
+
+            MySession targetSession = new MySession(targetSock) {
+                @Override
+                public void sendMessage(Message msg) {
+                    // ignore client notifications in unit harness
+                }
+            };
+            targetSession.userId = 99402;
+            target.setSession(targetSession);
+            Client.gI().put(target);
+
+            Player admin = new Player();
+            admin.id = 99401;
+            admin.isPlayer = true;
+            admin.name = "AdminTargetTester";
+            admin.gender = ConstPlayer.TRAI_DAT;
+            admin.setSession(adminSession);
+
+            // 1. Non-admin cannot open BUFF_PET or grant target pet/egg
+            SubMenuService.gI().controller(admin, (int) target.id, SubMenuService.BUFF_PET);
+            equal(ConstNpc.IGNORE_MENU == admin.idMark.getIndexMenu() ? ConstNpc.IGNORE_MENU : 0,
+                    admin.idMark.getIndexMenu(), "non-admin denied in SubMenuService.BUFF_PET");
+            check(target.pet == null, "non-admin cannot grant pet via SubMenuService");
+
+            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
+            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
+            conMeo.confirmMenu(admin, 3);
+            check(target.pet == null, "non-admin denied in MENU_ADMIN_TARGET_PET");
+
+            // 2. Valid admin searches user via Input.FIND_PLAYER and clicks "Cấp đệ tử" (select=5)
+            adminSession.isAdmin = true;
+            adminOutbound.clear();
+            admin.idMark.setTypeInput(Input.FIND_PLAYER);
+            Input.gI().doInput(admin, new Message((byte) -125, buildBytes(dos -> {
+                dos.writeByte(1);
+                dos.writeUTF(target.name);
+            })));
+            equal(ConstNpc.MENU_FIND_PLAYER, admin.idMark.getIndexMenu(), "FIND_PLAYER opens MENU_FIND_PLAYER");
+            Message findMenuMsg = adminOutbound.stream().filter(m -> m.command == 32).findFirst().orElse(null);
+            check(findMenuMsg != null, "FIND_PLAYER sends menu message");
+            try (DataInputStream dis = findMenuMsg.reader()) {
+                dis.readShort();
+                dis.readUTF();
+                equal((byte) 6, dis.readByte(), "MENU_FIND_PLAYER includes 6 options with Cấp đệ tử");
+                for (int i = 0; i < 5; i++) {
+                    dis.readUTF();
+                }
+                equal("Cấp đệ tử", dis.readUTF(), "option 5 in MENU_FIND_PLAYER is Cấp đệ tử");
+            }
+
+            adminOutbound.clear();
+            conMeo.confirmMenu(admin, 5);
+            equal(ConstNpc.MENU_ADMIN_TARGET_PET, admin.idMark.getIndexMenu(),
+                    "MENU_FIND_PLAYER select 5 opens MENU_ADMIN_TARGET_PET");
+            Message targetMenuMsg = adminOutbound.stream().filter(m -> m.command == 32).findFirst().orElse(null);
+            check(targetMenuMsg != null, "MENU_ADMIN_TARGET_PET message sent");
+            try (DataInputStream dis = targetMenuMsg.reader()) {
+                dis.readShort();
+                check(dis.readUTF().contains(target.name), "target menu shows target player name");
+                equal((byte) 7, dis.readByte(), "target menu has 5 pet types + egg + Close");
+                for (int i = 0; i < 5; i++) {
+                    dis.readUTF();
+                }
+                equal("Phát Trứng\nMabư", dis.readUTF(), "option 5 is Mabu Egg grant");
+                equal("Đóng", dis.readUTF(), "option 6 closes target menu");
+            }
+
+            // 3. Direct SubMenuService.BUFF_PET entry opens same MENU_ADMIN_TARGET_PET
+            admin.idMark.setIndexMenu(ConstNpc.IGNORE_MENU);
+            SubMenuService.gI().controller(admin, (int) target.id, SubMenuService.BUFF_PET);
+            equal(ConstNpc.MENU_ADMIN_TARGET_PET, admin.idMark.getIndexMenu(),
+                    "SubMenuService.BUFF_PET opens MENU_ADMIN_TARGET_PET");
+
+            // Grant Beerus pet (select=2) to target
+            conMeo.confirmMenu(admin, 2);
+            check(target.pet != null && target.pet.typePet == 2, "admin grants Beerus pet to target");
+            equal(ConstPlayer.XAYDA, target.pet.gender, "granted pet matches target gender");
+
+            // One-shot clear prevents duplicate action when menu already consumed
+            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
+            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
+            conMeo.confirmMenu(admin, 6); // Close
+            equal((byte) 2, target.pet.typePet, "Close leaves target pet unchanged");
+
+            // 4. Grant Mabu Egg (568) fails gracefully when bag full (0 empty slots), succeeds with 1 empty slot
+            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
+            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
+            conMeo.confirmMenu(admin, 5);
+            equal(null, UseItem.gI().finditem(target, 568), "full bag rejects egg grant cleanly");
+
+            giveEmptyBagSlots(target, 2);
+            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
+            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
+            conMeo.confirmMenu(admin, 5);
+            Item eggInBag = UseItem.gI().finditem(target, 568);
+            check(eggInBag != null && eggInBag.quantity == 1, "target receives 1 Mabu Egg (568)");
+
+            // Clear target's pet cleanly to test user egg/Black Goku hatching when pet == null
+            target.pet.beforeDispose = true;
+            target.pet.dispose();
+            target.pet = null;
+            check(target.pet == null, "target starts with no pet for egg hatch test");
+
+            // 5. User with NO pet uses item 568 -> MabuEgg created, then hatches into Mabu pet (gender Namếc)
+            int eggSlot = -1;
+            for (int i = 0; i < target.inventory.itemsBag.size(); i++) {
+                Item slotItem = target.inventory.itemsBag.get(i);
+                if (slotItem != null && slotItem.isNotNullItem() && slotItem.template.id == 568) {
+                    eggSlot = i;
+                    break;
+                }
+            }
+            check(eggSlot >= 0, "egg slot found in target bag");
+            final int usedEggSlot = eggSlot;
+            UseItem.gI().doItem(target, new Message((byte) 3, buildBytes(dos -> {
+                dos.writeByte(0); // DO_USE_ITEM
+                dos.writeByte(1); // bag
+                dos.writeByte(usedEggSlot);
+            })));
+            check(target.mabuEgg != null, "using item 568 creates MabuEgg");
+            equal(null, UseItem.gI().finditem(target, 568), "item 568 consumed from bag");
+
+            // Open egg when pet == null
+            target.mabuEgg.openEgg(ConstPlayer.NAMEC, 0L);
+            check(target.mabuEgg == null, "MabuEgg cleared after hatching");
+            check(target.pet != null && target.pet.typePet == 1, "MabuEgg hatches into Mabu pet when pet == null");
+            equal(ConstPlayer.NAMEC, target.pet.gender, "hatched Mabu pet uses chosen gender");
+
+            // QuaTrung prompt when pet == null vs pet != null (openMenu safety when mabuEgg == null)
+            QuaTrung quaTrung = new QuaTrung(23, 1, 100, 100, ConstNpc.QUA_TRUNG, 0);
+            quaTrung.openBaseMenu(target); // should not NPE when target.mabuEgg == null
+
+            // 6. User with NO pet uses item 1774 (Đệ Black Goku) -> receives Black Goku pet (typePet=3)
+            Pet oldMabu = target.pet;
+            oldMabu.beforeDispose = true;
+            oldMabu.dispose();
+            target.pet = null;
+            target.inventory.itemsBag.set(0, services.ItemService.gI().createNewItem((short) 1774, 1));
+            UseItem.gI().doItem(target, new Message((byte) 3, buildBytes(dos -> {
+                dos.writeByte(0); // DO_USE_ITEM
+                dos.writeByte(1); // bag
+                dos.writeByte(0);
+            })));
+            check(target.pet != null && target.pet.typePet == 3, "item 1774 summons Black Goku pet when pet == null");
+            equal(null, UseItem.gI().finditem(target, 1774), "item 1774 consumed on summon");
+
+            // Replacing existing pet with item 1774 also works and disposes old pet
+            Pet firstBlack = target.pet;
+            target.inventory.itemsBag.set(0, services.ItemService.gI().createNewItem((short) 1774, 1));
+            UseItem.gI().doItem(target, new Message((byte) 3, buildBytes(dos -> {
+                dos.writeByte(0);
+                dos.writeByte(1);
+                dos.writeByte(0);
+            })));
+            check(target.pet != null && target.pet != firstBlack && target.pet.typePet == 3,
+                    "item 1774 replaces existing pet safely");
+            check(firstBlack.beforeDispose && firstBlack.master == null, "previous pet disposed cleanly on 1774 use");
+        } finally {
+            Client.gI().getPlayers().remove(target);
+            target.setSession(null);
+            NpcFactory.PLAYERID_OBJECT.clear();
+            Manager.NPCS.clear();
+            Manager.ITEM_TEMPLATES.clear();
+            Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
     }
 
     private static void check(boolean condition, String message) {
