@@ -184,6 +184,7 @@ public final class TestSuite {
             testMapAssetCacheAndZoneMapInfo();
             testLuckyRoundRewardTableSelection();
             testPlayerUpdateSingleOwnerAndNoLeak();
+            testChibiUpdateTypesAndIsolation();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -4497,6 +4498,118 @@ public final class TestSuite {
         } finally {
             Manager.ITEM_TEMPLATES.clear();
             PlayerUpdateCoordinator.DEFAULT.setManagerLoopActive(false);
+        }
+    }
+
+    private static void testChibiUpdateTypesAndIsolation() {
+        Manager.ITEM_TEMPLATES.clear();
+        try {
+            for (int i = 0; i <= 400; i++) {
+                ItemTemplate tmpl = new ItemTemplate();
+                tmpl.id = (short) i;
+                tmpl.name = "Item#" + i;
+                Manager.ITEM_TEMPLATES.add(tmpl);
+            }
+            map.Map map0 = new map.Map(0, "LangAruChibi", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                    new int[1][1], new int[0], 1, 15, new ArrayList<>());
+            map.Map mapBlackBall = new map.Map(85, "SaoDenChibi", (byte) 0, (byte) 1, (byte) 1, (byte) ConstMap.MAP_BLACK_BALL_WAR, (byte) 0,
+                    new int[1][1], new int[0], 1, 15, new ArrayList<>());
+
+        Player player = new Player();
+        player.id = 9991L;
+        player.name = "ChibiTester";
+        player.isPlayer = true;
+        player.zone = map0.zones.get(0);
+        map0.zones.get(0).addPlayer(player);
+        player.nPoint.hpg = 1000;
+        player.nPoint.mpg = 1000;
+        player.nPoint.calPoint();
+        player.nPoint.setHp(500L);
+        player.nPoint.setMp(500L);
+        player.playerTask.taskMain = new TaskMain();
+        player.playerTask.taskMain.index = 0;
+        player.playerTask.taskMain.subTasks = List.of(new SubTaskMain());
+        for (int a = 0; a <= consts.ConstAchievement.HOAT_DONG_CHAM_CHI; a++) {
+            player.achievement.add(new player.system.Template.AchievementQuest(0L, false));
+        }
+
+        int baseHpMax = player.nPoint.hpMax;
+        int baseMpMax = player.nPoint.mpMax;
+
+        // 1. Type 1 (MP regen): heals 10% mpMax per >=1000ms tick, never exceeds mpMax, and does NOT interrupt Player.update tasks!
+        player.effectSkill.isChibi = true;
+        player.typeChibi = 1;
+        player.effectSkill.timeChibi = 600_000;
+        player.effectSkill.lastTimeChibi = System.currentTimeMillis();
+        player.lastTimeUpdateChibi = 1_000L;
+        player.nPoint.mp = baseMpMax - (baseMpMax / 10 + 5);
+
+        player.updateChibi(1_500L, false, false);
+        equal((long) (baseMpMax - (baseMpMax / 10 + 5)), (long) player.nPoint.mp, "Chibi MP regen respects 1000ms cadence");
+
+        player.updateChibi(2_000L, false, false);
+        equal((long) (baseMpMax - 5), (long) player.nPoint.mp, "Chibi Type 1 heals mpMax / 10 after 1000ms");
+
+        player.updateChibi(3_000L, false, false);
+        equal((long) baseMpMax, (long) player.nPoint.mp, "Chibi Type 1 clamps strictly at mpMax without overflow");
+
+        // Verify downstream Player.update() runs normally while Chibi is active!
+        player.update();
+        player.update();
+        equal(2_000L, player.achievement.get(consts.ConstAchievement.HOAT_DONG_CHAM_CHI).completed,
+                "Player.update downstream tasks (HOAT_DONG_CHAM_CHI) MUST keep running while Chibi is active");
+
+        // Dead player: Chibi healing must not heal a dead player, yet Player.update still does not break
+        player.nPoint.hp = 0;
+        player.nPoint.mp = 100;
+        player.updateChibi(4_500L, false, false);
+        equal(100L, (long) player.nPoint.mp, "Dead player does not receive Chibi MP recovery");
+
+        // Zone change to BlackBallWar or zone==null: zone==null skips Chibi update, BlackBallWar blocks new activation
+        player.nPoint.hp = 500;
+        player.zone = null;
+        player.updateChibi(6_000L, false, false);
+        equal(100L, (long) player.nPoint.mp, "Transient zone==null does not recover MP or throw NPE");
+
+        player.zone = mapBlackBall.zones.get(0);
+        player.effectSkill.isChibi = false;
+        player.typeChibi = -1;
+        player.lastTimeChibi = 0L;
+        player.updateChibi(10_000_000L, true, false);
+        check(!player.effectSkill.isChibi, "BlackBallWar map blocks Chibi random activation");
+
+        // 2. Type 2 (Potential +95%): check calSucManhTiemNang
+        player.zone = map0.zones.get(0);
+        player.nPoint.power = 1_000L;
+        player.nPoint.tlTNSM.clear();
+        long baseTn = player.nPoint.calSucManhTiemNang(1_000L);
+        equal(1_000L, baseTn, "Base potential without Chibi");
+        player.effectSkill.isChibi = true;
+        player.typeChibi = 2;
+        long chibiTn = player.nPoint.calSucManhTiemNang(1_000L);
+        equal(1_950L, chibiTn, "Chibi Type 2 adds 95% bonus potential");
+
+        // 3. Type 3 (x2 hpMax + HP regen) and clean expiration restoring hpMax and clamping hp <= hpMax
+        player.typeChibi = 3;
+        player.nPoint.calPoint();
+        equal((long) (baseHpMax * 2), (long) player.nPoint.hpMax, "Chibi Type 3 doubles hpMax");
+        player.nPoint.hp = baseHpMax;
+        player.lastTimeUpdateChibi = 10_000L;
+        player.updateChibi(11_000L, false, false);
+        int expectedHeal = baseHpMax + (player.nPoint.hpMax / 10);
+        equal((long) expectedHeal, (long) player.nPoint.hp, "Chibi Type 3 heals 10% of doubled hpMax per 1s");
+
+        // Heal to near full boosted HP then expire Chibi via EffectSkill.update()
+        player.nPoint.hp = player.nPoint.hpMax;
+        player.effectSkill.lastTimeChibi = System.currentTimeMillis() - 700_000L;
+        player.effectSkill.timeChibi = 600_000;
+        player.effectSkill.update();
+        check(!player.effectSkill.isChibi && player.typeChibi == -1, "Expired Chibi clears active flag and type");
+        equal((long) baseHpMax, (long) player.nPoint.hpMax, "Expired Chibi Type 3 restores base hpMax");
+        check(player.nPoint.hp <= player.nPoint.hpMax, "Expired Chibi Type 3 clamps HP within restored hpMax");
+        equal((long) baseHpMax, (long) player.nPoint.hp, "Expired full-HP Chibi Type 3 sets HP to restored baseHpMax");
+        } finally {
+            Manager.ITEM_TEMPLATES.clear();
         }
     }
 

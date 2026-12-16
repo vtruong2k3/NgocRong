@@ -1472,7 +1472,7 @@ public class NPoint {
             if (this.player.charms.tdTriTue4 > System.currentTimeMillis()) {
                 tiemNang += tn * 3;
             }
-            if (this.player.effectSkill.isChibi && this.player.typeChibi == 2) {
+            if (this.player.effectSkill != null && this.player.effectSkill.isChibi && this.player.typeChibi == 2 && !this.player.isDie()) {
                 tiemNang += tn * 0.95;
             }
             if (this.player.getSession() != null && this.player.getSession().vip > 0 || this.player.isPet

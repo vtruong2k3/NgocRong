@@ -452,8 +452,19 @@ public class EffectSkillService {
     }
 
     public void removeChibi(Player player) {
+        if (player == null || player.effectSkill == null) {
+            return;
+        }
+        boolean wasBoostedHp = player.effectSkill.isChibi && player.typeChibi == 3;
         player.effectSkill.isChibi = false;
         player.typeChibi = -1;
+        if (wasBoostedHp && player.nPoint != null) {
+            player.nPoint.calPoint();
+            if (player.nPoint.hp > player.nPoint.hpMax) {
+                player.nPoint.hp = player.nPoint.hpMax;
+            }
+            Service.gI().point(player);
+        }
         ItemTimeService.gI().sendItemTime(player, 433, 0);
         Service.gI().sendChibi(player);
         Service.gI().sendHaveChibiFollowToAllMap(player);

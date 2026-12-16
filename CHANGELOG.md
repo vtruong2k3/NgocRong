@@ -4,6 +4,17 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · P2-07 · Tách xử lý Chibi không gián đoạn `Player.update` · Chờ kiểm thử server/client thật
+
+- **Thay đổi:**
+  - Tách `Player.updateChibi` (và overload kiểm thử `updateChibi(long nowMs, boolean allowRandomActivation, boolean sendNetworkUpdates)`) trong [Player.java](src/player/Player.java), loại bỏ lệnh `return;` sớm khiến nhánh hồi MP (`typeChibi == 1`), hồi HP (`typeChibi == 3`) thành mã chết và cắt ngang toàn bộ tác vụ phía sau trong `Player.update()` (`HOAT_DONG_CHAM_CHI`, nhiệm vụ, danh hiệu, Mabu, SuperRank...).
+  - Cập nhật [EffectSkillService.removeChibi](src/services/EffectSkillService.java#L454): tính lại `nPoint.calPoint()` và cắt trần `hp <= hpMax` khi hết Chibi loại `3` (`x2 hpMax`); bổ sung null guard ở [NPoint.java](src/player/NPoint.java#L1475).
+- **Kiểm thử & đóng gói:**
+  - Thêm `testChibiUpdateTypesAndIsolation` trong [TestSuite.java](test/TestSuite.java) kiểm tra hồi MP/HP loại `1`/`3`, tiềm năng loại `2`, thành tích phía sau vẫn tăng khi `isChibi = true`, khi chết/`zone == null`/`BlackBallWar` và khi hết hạn `removeChibi`.
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` đạt **`PASS: 3033 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`).
+  - `build.bat` đóng gói thành công `dist\NgocRongOnline.jar` (`1.530.357` byte).
+- **Kế hoạch & việc còn lại:** [plan P2-07](docs/plans/P2-07-tach-xu-ly-chibi.md) ở trạng thái **Chờ kiểm thử trên server/client thật**.
+
 ### 16/12/2026 · P1-03 · Điều phối vòng cập nhật nhân vật đơn chủ sở hữu (`PlayerUpdateCoordinator`) · Chờ kiểm thử server/client thật
 
 - **Thay đổi:**

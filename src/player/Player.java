@@ -462,37 +462,7 @@ public class Player implements Runnable {
                     if (satellite != null) {
                         satellite.update();
                     }
-                    if (!this.isPl() || this.isDie() || this.effectSkill == null || this.effectSkill.isChibi) {
-                        return;
-                    }
-                    if (Util.canDoWithTime(lastTimeChibi, 300000) && Util.isTrue(1, 1000)
-                            && !MapService.gI().isMapBlackBallWar(this.zone.map.mapId)) {
-                        EffectSkillService.gI().setChibi(this, 600000);
-                        lastTimeChibi = System.currentTimeMillis();
-                        System.out.println("Chibi activated for player: " + this.name);
-                    }
-                    if (this.isPl() && !this.isDie() && this.effectSkill != null && this.effectSkill.isChibi && Util.canDoWithTime(lastTimeUpdateChibi, 1000)) {
-                        if (this.typeChibi == 1) {
-                            if (this.nPoint.mp < this.nPoint.mpMax) {
-                                if (this.nPoint.mpMax - this.nPoint.mp < this.nPoint.mpMax / 10) {
-                                    this.nPoint.mp = this.nPoint.mpMax;
-                                } else {
-                                    this.nPoint.mp += this.nPoint.mpMax / 10;
-                                }
-                            }
-                            PlayerService.gI().sendInfoMp(this);
-                        } else if (this.typeChibi == 3) {
-                            if (this.nPoint.hp < this.nPoint.hpMax) {
-                                if (this.nPoint.hpMax - this.nPoint.hp < this.nPoint.hpMax / 10) {
-                                    this.nPoint.hp = this.nPoint.hpMax;
-                                } else {
-                                    this.nPoint.hp += this.nPoint.hpMax / 10;
-                                }
-                            }
-                            PlayerService.gI().sendInfoHp(this);
-                        }
-                        lastTimeUpdateChibi = System.currentTimeMillis();
-                    }
+                    updateChibi();
 
                     if (this.isPl() && this.achievement != null) {
                         this.achievement.done(ConstAchievement.HOAT_DONG_CHAM_CHI, 1000);
@@ -593,6 +563,49 @@ public class Player implements Runnable {
                 Logger.logException(Player.class, e, "Lỗi tại player: " + this.name);
             }
         }
+    }
+
+    /**
+     * Handles Chibi random activation and periodic MP/HP recovery without aborting downstream Player.update tasks.
+     */
+    public void updateChibi() {
+        updateChibi(System.currentTimeMillis(), true, true);
+    }
+
+    public void updateChibi(long nowMs, boolean allowRandomActivation, boolean sendNetworkUpdates) {
+        if (!this.isPl() || this.isDie() || this.effectSkill == null || this.zone == null || this.zone.map == null) {
+            return;
+        }
+        if (allowRandomActivation
+                && !this.effectSkill.isChibi
+                && nowMs - this.lastTimeChibi >= 300_000L
+                && !MapService.gI().isMapBlackBallWar(this.zone.map.mapId)
+                && Util.isTrue(1, 1000)) {
+            EffectSkillService.gI().setChibi(this, 600_000);
+            this.lastTimeChibi = nowMs;
+            Logger.log("Chibi activated for player: " + this.name + "\n");
+        }
+        if (!this.effectSkill.isChibi || nowMs - this.lastTimeUpdateChibi < 1_000L || this.nPoint == null) {
+            return;
+        }
+        if (this.typeChibi == 1) {
+            if (this.nPoint.mp < this.nPoint.mpMax) {
+                long step = Math.max(0L, this.nPoint.mpMax / 10L);
+                this.nPoint.mp = (int) Math.min((long) this.nPoint.mpMax, (long) this.nPoint.mp + step);
+                if (sendNetworkUpdates) {
+                    PlayerService.gI().sendInfoMp(this);
+                }
+            }
+        } else if (this.typeChibi == 3) {
+            if (this.nPoint.hp < this.nPoint.hpMax) {
+                long step = Math.max(0L, this.nPoint.hpMax / 10L);
+                this.nPoint.hp = (int) Math.min((long) this.nPoint.hpMax, (long) this.nPoint.hp + step);
+                if (sendNetworkUpdates) {
+                    PlayerService.gI().sendInfoHp(this);
+                }
+            }
+        }
+        this.lastTimeUpdateChibi = nowMs;
     }
 
     public void autoSendBadges() {
