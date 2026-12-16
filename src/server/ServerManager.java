@@ -143,6 +143,14 @@ public class ServerManager {
         }
     }
     public void disconnect(MySession session) {
+        recordDisconnect(session);
+    }
+
+    /** Updates per-IP connection count without triggering full ServerManager bootstrap when called from shutdown/tests. */
+    public static void recordDisconnect(MySession session) {
+        if (session == null) {
+            return;
+        }
         Object o = CLIENTS.get(session.getIP());
         if (o != null) {
             int n = Integer.parseInt(String.valueOf(o));

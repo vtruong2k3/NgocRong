@@ -168,6 +168,7 @@ public final class TestSuite {
             testPlayerDataCodecCompatibility();
             testSuperRankHistoryCodecAndPersistence();
             testShutdownCoordinatorSequenceAndFailureExit();
+            testTradeEndToEndWorkflow();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -3835,6 +3836,206 @@ public final class TestSuite {
                 Client.gI().getPlayers().remove(p1);
                 Client.gI().getPlayers().remove(p2);
             }
+        }
+    }
+
+    private static void testTradeEndToEndWorkflow() throws Exception {
+        ensureDummySkillClasses();
+        Manager.ITEM_TEMPLATES.clear();
+        Manager.ITEM_OPTION_TEMPLATES.clear();
+        for (int i = 0; i <= 80; i++) {
+            ItemOptionTemplate opt = new ItemOptionTemplate();
+            opt.id = i;
+            opt.name = "Opt#" + i;
+            Manager.ITEM_OPTION_TEMPLATES.add(opt);
+        }
+
+        ItemTemplate singleArmor = new ItemTemplate();
+        singleArmor.id = 300;
+        singleArmor.name = "Ao Don";
+        singleArmor.type = 0;
+        singleArmor.isUpToUp = false;
+        singleArmor.part = 1;
+        Manager.ITEM_TEMPLATES.add(singleArmor);
+
+        ItemTemplate stackGemItem = new ItemTemplate();
+        stackGemItem.id = 301;
+        stackGemItem.name = "Da Xep Chong";
+        stackGemItem.type = 27;
+        stackGemItem.isUpToUp = true;
+        Manager.ITEM_TEMPLATES.add(stackGemItem);
+
+        map.Map mapA = new map.Map(0, "TradeMapA", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        map.Map mapB = new map.Map(1, "TradeMapB", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        Zone zoneA = mapA.zones.get(0);
+        Zone zoneB = mapB.zones.get(0);
+        Manager.MAPS.add(mapA);
+        Manager.MAPS.add(mapB);
+
+        boolean prevMaint = Maintenance.isRunning;
+        Maintenance.isRunning = false;
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket c1 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket a1 = listener.accept();
+             Socket c2 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket a2 = listener.accept()) {
+            List<Message> outbound1 = new ArrayList<>();
+            MySession s1 = new MySession(c1) {
+                @Override
+                public void sendMessage(Message msg) {
+                    outbound1.add(new Message(msg.command, msg.getData()));
+                }
+            };
+            s1.actived = true;
+            s1.version = 231;
+            MySession s2 = new MySession(c2) {
+                @Override
+                public void sendMessage(Message msg) {
+                }
+            };
+            s2.actived = true;
+            s2.version = 231;
+
+            Player p1 = new Player();
+            p1.id = 9961;
+            p1.isPlayer = true;
+            p1.name = "TradeP1";
+            p1.setSession(s1);
+            s1.player = p1;
+            p1.idMark.setLoadedAllDataPlayer(true);
+            p1.zone = zoneA;
+            p1.nPoint.hpg = 1_000;
+            p1.nPoint.hpMax = 1_000;
+            p1.nPoint.hp = 1_000;
+            p1.inventory.gold = 10_000L;
+            for (int i = 0; i < 4; i++) {
+                p1.inventory.itemsBag.add(ItemService.gI().createItemNull());
+            }
+
+            Player p2 = new Player();
+            p2.id = 9962;
+            p2.isPlayer = true;
+            p2.name = "TradeP2";
+            p2.setSession(s2);
+            s2.player = p2;
+            p2.idMark.setLoadedAllDataPlayer(true);
+            p2.zone = zoneA;
+            p2.nPoint.hpg = 1_000;
+            p2.nPoint.hpMax = 1_000;
+            p2.nPoint.hp = 1_000;
+            p2.inventory.gold = 2_000L;
+            for (int i = 0; i < 4; i++) {
+                p2.inventory.itemsBag.add(ItemService.gI().createItemNull());
+            }
+
+            Item itemSingle = new Item();
+            itemSingle.template = singleArmor;
+            itemSingle.quantity = 1;
+            itemSingle.itemOptions.add(new Item.ItemOption(0, 50));
+            p1.inventory.itemsBag.set(0, itemSingle);
+
+            Item itemStack = new Item();
+            itemStack.template = stackGemItem;
+            itemStack.quantity = 5;
+            p2.inventory.itemsBag.set(0, itemStack);
+
+            // 1. Legacy quantity=0 works only on single non-stackable item; rejected on stack qty=5; lock/accept flow commits DB
+            AtomicInteger commitCalls = new AtomicInteger();
+            AtomicInteger rollbackCalls = new AtomicInteger();
+            Trade trade = new Trade(p1, p2, () -> fakeTradeConnection(
+                    new AtomicBoolean(true), new AtomicBoolean(false), new AtomicInteger(), commitCalls, rollbackCalls, -1));
+            trade.openTabTrade();
+
+            trade.addItemTrade(p1, (byte) 0, 0); // single item quantity=0 -> coerces to 1
+            trade.addItemTrade(p1, (byte) -1, 1_500);
+            trade.addItemTrade(p2, (byte) 0, 0); // stack qty=5 with quantity=0 must be rejected!
+            trade.lockTran(p2);
+            trade.acceptTrade(p2); // not both locked yet
+            equal(0, commitCalls.get(), "Cannot finalize before both lock");
+
+            trade.lockTran(p1);
+            trade.addItemTrade(p2, (byte) 0, 3); // edit offer clears locks/accepts
+            equal((byte) 0, trade.accept, "Accept counter resets on offer edit");
+            trade.acceptTrade(p1); // unlocked after edit
+            equal(0, commitCalls.get(), "Offer change invalidates prior lock");
+
+            trade.lockTran(p1);
+            trade.lockTran(p2);
+            trade.acceptTrade(p1);
+            trade.acceptTrade(p1); // duplicate accept from P1 cannot complete without P2
+            equal(0, commitCalls.get(), "Single party confirming twice cannot finalize");
+
+            trade.acceptTrade(p2);
+            equal(1, commitCalls.get(), "Trade commits once after both lock and accept same offer version");
+            equal((byte) 2, trade.accept, "Both approvals recorded on completion");
+            equal(8_500L, p1.inventory.gold, "P1 gold deducted cleanly");
+            equal(3_500L, p2.inventory.gold, "P2 gold credited cleanly");
+            equal(301, p1.inventory.itemsBag.get(0).template.id, "P1 receives stack item from P2");
+            equal(3, p1.inventory.itemsBag.get(0).quantity, "P1 receives offered stack quantity 3");
+            equal(2, p2.inventory.itemsBag.get(0).quantity, "P2 retains remaining 2 stack units");
+            equal(300, p2.inventory.itemsBag.get(1).template.id, "P2 receives P1 single item");
+
+            // 2. Zone change cancels active trade cleanly
+            Trade crossZoneTrade = new Trade(p1, p2, () -> fakeTradeConnection(
+                    new AtomicBoolean(true), new AtomicBoolean(false), new AtomicInteger(), new AtomicInteger(), new AtomicInteger(), -1));
+            crossZoneTrade.openTabTrade();
+            p1.zone = zoneB;
+            crossZoneTrade.update();
+            check(!TransactionService.gI().check(p1) && !TransactionService.gI().check(p2),
+                    "Moving to another zone cancels trade and clears both PLAYER_TRADE references");
+
+            // 3. Stale RAM gold between open and confirm triggers FAIL_STALE_INVENTORY without DB commit
+            p1.zone = zoneA;
+            AtomicInteger staleCommits = new AtomicInteger();
+            Trade staleTrade = new Trade(p1, p2, () -> fakeTradeConnection(
+                    new AtomicBoolean(true), new AtomicBoolean(false), new AtomicInteger(), staleCommits, new AtomicInteger(), -1));
+            staleTrade.openTabTrade();
+            staleTrade.addItemTrade(p1, (byte) -1, 100);
+            staleTrade.lockTran(p1);
+            staleTrade.lockTran(p2);
+            p1.inventory.gold -= 100; // mutated mid-trade
+            staleTrade.acceptTrade(p1);
+            staleTrade.acceptTrade(p2);
+            equal(0, staleCommits.get(), "Stale inventory blocks DB write");
+
+            // 4. Dead participant cancels active trade safely without DB commit
+            Trade deadTrade = new Trade(p1, p2, () -> fakeTradeConnection(
+                    new AtomicBoolean(true), new AtomicBoolean(false), new AtomicInteger(), staleCommits, new AtomicInteger(), -1));
+            deadTrade.openTabTrade();
+            p2.nPoint.hp = 0;
+            deadTrade.lockTran(p1);
+            check(!TransactionService.gI().check(p1) && !TransactionService.gI().check(p2),
+                    "Dead player triggers immediate trade cancellation");
+            p2.nPoint.hp = 1_000;
+
+            // 5. DB failure rolls back, sends reload warning, kicks sessions, and skips overwriting DB with stale RAM
+            AtomicInteger rollbackCommits = new AtomicInteger();
+            AtomicInteger rollbacks = new AtomicInteger();
+            outbound1.clear();
+            Trade dbFailTrade = new Trade(p1, p2, () -> fakeTradeConnection(
+                    new AtomicBoolean(true), new AtomicBoolean(false), new AtomicInteger(), rollbackCommits, rollbacks, 3));
+            dbFailTrade.openTabTrade();
+            dbFailTrade.addItemTrade(p1, (byte) -1, 500);
+            dbFailTrade.lockTran(p1);
+            dbFailTrade.lockTran(p2);
+            dbFailTrade.acceptTrade(p1);
+            dbFailTrade.acceptTrade(p2);
+            equal(0, rollbackCommits.get(), "Failed trade persistence must not commit");
+            equal(1, rollbacks.get(), "Failed trade persistence triggers DB rollback");
+            check(p1.skipDatabaseSaveAfterTradeFailure && p2.skipDatabaseSaveAfterTradeFailure,
+                    "Both players flagged to skip overwriting DB on failed trade disconnect");
+            check(p1.beforeDispose && p2.beforeDispose, "Failed DB trade disconnects both participants cleanly");
+            check(!TransactionService.gI().check(p1) && !TransactionService.gI().check(p2),
+                    "Completed/failed DB trade removes both players from active trade map");
+        } finally {
+            Maintenance.isRunning = prevMaint;
+            TransactionService.gI().cancelAllTrades();
+            Manager.MAPS.remove(mapA);
+            Manager.MAPS.remove(mapB);
+            Manager.ITEM_TEMPLATES.clear();
+            Manager.ITEM_OPTION_TEMPLATES.clear();
         }
     }
 

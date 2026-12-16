@@ -76,8 +76,9 @@ public class TransactionService implements Runnable {
                         return;
                     }
                     playerId = msg.reader().readInt();
-                    plMap = pl.zone.getPlayerInMap(playerId);
-                    if (plMap != null && plMap != pl && plMap.isPl()) {
+                    plMap = pl.zone != null ? pl.zone.getPlayerInMap(playerId) : null;
+                    if (plMap != null && plMap != pl && plMap.isPl() && !pl.isDie() && !plMap.isDie()
+                            && pl.zone != null && pl.zone.equals(plMap.zone)) {
                         if (plMap.tradeWVP) {
                             return;
                         }
@@ -146,9 +147,6 @@ public class TransactionService implements Runnable {
                             Service.gI().sendThongBao(pl, "Không thể thực hiện");
                             trade.cancelTrade();
                             break;
-                        }
-                        if (quantity == 0 && index != -1) {//single item uses legacy zero-as-one protocol
-                            quantity = 1;
                         }
                         if (index != -1 && quantity > Trade.QUANLITY_MAX) {
                             Service.gI().sendThongBao(pl, "Đã quá giới hạn giao dịch...");
