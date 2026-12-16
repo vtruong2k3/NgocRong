@@ -1,6 +1,6 @@
 # P2-09 · Vòng quay đúng bảng thưởng (`LuckyRound` & `RewardService`)
 
-Ngày lập 16/12/2026 · Trạng thái **Chờ kiểm thử trên server/client thật**
+Ngày lập 16/12/2026 · Trạng thái **Done**
 
 ## Mục tiêu và hiện trạng
 
@@ -29,7 +29,7 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ kiểm thử trên server/client
 
 | Tiêu chí | Cách thử và dữ liệu đầu vào | Mong đợi | Thực tế và bằng chứng | Kết quả |
 |---|---|---|---|---|
-| Vàng (`vip=false`) vs Ngọc/Vé (`vip=true`) | Dùng `LuckyRound.planSpin` kiểm tra `vip` 3 loại phí rồi chạy `getListItemLuckyRound(..., new Random(seed))` 500 lượt cho `vip=false` và `vip=true` | Cùng seed: `vip=false` không bao giờ ra `1208,1209,1210,884,860,955,956`; `vip=true` không bao giờ ra đồ bảng thường `467..471,741..1001,220..224,828..842` | `testLuckyRoundRewardTableSelection` (`run-tests.ps1`, 2.879 assertion; `SKIP: symlink traversal check`) | Đạt unit test (chờ client thật) |
+| Vàng (`vip=false`) vs Ngọc/Vé (`vip=true`) | Dùng `LuckyRound.planSpin` kiểm tra `vip` 3 loại phí rồi chạy `getListItemLuckyRound(..., new Random(seed))` 500 lượt cho `vip=false` và `vip=true` | Cùng seed: `vip=false` không bao giờ ra `1208,1209,1210,884,860,955,956`; `vip=true` không bao giờ ra đồ bảng thường `467..471,741..1001,220..224,828..842` | `testLuckyRoundRewardTableSelection` (`run-tests.ps1`, 2.879 assertion; `SKIP: symlink traversal check`) + test thực tế NPC Thượng Đế map 45 trên client (người dùng xác nhận OK; ghi chú riêng nút `Vòng quay đặc biệt` tại `ThuongDe.java:145` vẫn truyền `USING_GOLD`) | Đạt |
 | Đủ số lượng, option & fallback mặc định | Kiểm tra trả về đủ `num` món cho `num=0, 1, 7`; kiểm tra option `154`/`93` trên đồ VIP, option `30`/`93` trên đồ thường và fallback `189` | Số món luôn bằng `Math.max(0, num)`; option và mặc định đúng thiết kế hiện hành | `testLuckyRoundRewardTableSelection` kiểm `num=0`, `num=500` (cả thường & VIP), option `30`/`93` (nhóm thời trang) & `154` (giáp VIP) & vàng `189`; `build.bat` OK (`1.520.395` byte) | Đạt unit test |
 
 ## Nhật ký từng lượt
@@ -38,9 +38,10 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ kiểm thử trên server/client
 |---|---|---|---|
 | 16/12/2026 | Đọc `LuckyRound`, `RewardService`, `Util`; lập kế hoạch `P2-09`. | Chưa sửa mã. | **Đang triển khai** bước 1–3. |
 | 16/12/2026 | Tách nhánh `if (vip)` / `else` nghiêm ngặt trong `RewardService.getListItemLuckyRound`, gom helper `createVipRewardItem` và thêm overload truyền `Random` phục vụ kiểm thử; bổ sung `testLuckyRoundRewardTableSelection` trong `TestSuite`. | `run-tests.ps1` đạt **2.879 assertion** (`SKIP: symlink traversal check unavailable on this Windows account`); `build.bat` thành công ra `dist\NgocRongOnline.jar` (`1.520.395` byte). | **Chờ kiểm thử trên server/client thật** (quay Vàng vs Ngọc/Vé). |
+| 16/12/2026 | Người dùng đã chạy server, quay thưởng ở NPC Thượng Đế và xác nhận đạt (`test oke ròi`); chốt trạng thái Done cho `P2-09` (giữ ghi chú nút `Vòng quay đặc biệt` ở `ThuongDe.java:145` hiện vẫn truyền `USING_GOLD`). | Không đổi mã Java sau `35271e6a`; cập nhật [KE_HOACH_FIX_P0_P1_P2.md](../../KE_HOACH_FIX_P0_P1_P2.md) và [CHANGELOG.md](../../CHANGELOG.md). | **Done**. |
 
 ## Trước khi đánh dấu Done
 
-- [ ] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (đã đạt unit test `2.879` assertion; còn chờ test quay vàng vs ngọc/vé trên client/server thật).
+- [x] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (đạt `2.879` assertion cho cả Gold/Gem/Ticket + test thực tế NPC Thượng Đế trên client; giữ ghi chú `ThuongDe.java:145` vẫn truyền `USING_GOLD` cho nút `Vòng quay đặc biệt`).
 - [x] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
 - [x] Đã cập nhật [changelog](../../CHANGELOG.md), tài liệu liên quan và [tiến độ P0–P2](../../KE_HOACH_FIX_P0_P1_P2.md).

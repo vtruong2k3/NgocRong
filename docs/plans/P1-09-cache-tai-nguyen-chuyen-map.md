@@ -1,6 +1,6 @@
 # P1-09 · Giảm đọc đĩa lúc chuyển map (`MapAssetCache`)
 
-Ngày lập 16/12/2026 · Trạng thái **Chờ kiểm thử trên server/client thật**
+Ngày lập 16/12/2026 · Trạng thái **Done**
 
 ## Mục tiêu và hiện trạng
 
@@ -34,7 +34,7 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ kiểm thử trên server/client
 
 | Tiêu chí | Cách thử và dữ liệu đầu vào | Mong đợi | Thực tế và bằng chứng | Kết quả |
 |---|---|---|---|---|
-| Gói `mapInfo` khớp nguyên bản | So sánh `bg`/`eff` đọc trực tiếp từ `data/map/` map `0` với gói `-24` từ `Zone.mapInfo` trước/sau cache | Byte nền và hiệu ứng trùng 100% với file đĩa | `testMapAssetCacheAndZoneMapInfo` (`run-tests.ps1`, 2.879 assertion; `SKIP: symlink traversal check`) | Đạt unit/simulated test (chờ client thật) |
+| Gói `mapInfo` khớp nguyên bản | So sánh `bg`/`eff` đọc trực tiếp từ `data/map/` map `0` với gói `-24` từ `Zone.mapInfo` trước/sau cache | Byte nền và hiệu ứng trùng 100% với file đĩa | `testMapAssetCacheAndZoneMapInfo` (`run-tests.ps1`, 2.879 assertion; `SKIP: symlink traversal check`) + test chuyển map trực tiếp trên client `Mod Vũ Đăng V231` (người dùng xác nhận OK) | Đạt |
 | Chuyển lặp không mở đĩa lại | Gọi `Zone.mapInfo` hoặc `cache.load` 10 lần cho map có eff và map `150` (`MISSING`) | `diskReads == 1` cho mỗi asset ở lần đầu, `cacheHits` tăng đúng 9 lần; map `150` trả `MISSING` và ghi `short(0)` | `testMapAssetCacheAndZoneMapInfo` kiểm `diskReads` không tăng sau 9 lần lặp & `Zone.mapInfo` 2 lần (`build.bat` OK, `1.520.395` byte) | Đạt unit test |
 | Phân biệt `MISSING` / `EMPTY` / `ERROR` & `reload()` | Thư mục tạm có file hợp lệ, file 0 byte (`EMPTY`), thư mục không đọc được/không phải file thường (`ERROR`), map thiếu (`MISSING`), ghi nội dung mới rồi gọi `reload()` | Phân loại đúng cả 4 trạng thái; sau `reload()`, `version` tăng và nạp byte mới | `testMapAssetCacheAndZoneMapInfo` với thư mục tạm `nro-map-cache-test*` (`LOADED`, `EMPTY`, `ERROR`, `MISSING`, `reload()` tăng `version`) | Đạt unit test |
 | Giới hạn bộ nhớ cache | Khởi tạo cache với `maxBytes = 20`, nạp 3 file 10 byte | Tổng `totalCachedBytes <= 20`, phần tử cũ nhất bị đẩy ra đúng LRU | `testMapAssetCacheAndZoneMapInfo`: `bounded.stats().totalBytes() <= 20L`, `errorCount() == 1L` | Đạt unit test |
@@ -45,9 +45,10 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ kiểm thử trên server/client
 |---|---|---|---|
 | 16/12/2026 | Đọc `Zone.mapInfo`, `FileIO`, `Manager.initMap`; lập kế hoạch `P1-09`. | Chưa sửa mã. | **Đang triển khai** bước 1–4. |
 | 16/12/2026 | Tạo `MapAssetCache` (LRU 1024 entry / 8 MiB, versioned `reload()`, phân biệt `LOADED`/`MISSING`/`EMPTY`/`ERROR`), nối `Zone.mapInfo` + `Manager.initMap` preload và thêm `testMapAssetCacheAndZoneMapInfo` trong `TestSuite`. | `run-tests.ps1` đạt **2.879 assertion** (`SKIP: symlink traversal check unavailable on this Windows account`); `build.bat` thành công ra `dist\NgocRongOnline.jar` (`1.520.395` byte). | **Chờ kiểm thử trên server/client thật** khi chuyển map nhiều lần. |
+| 16/12/2026 | Người dùng đã chạy server và test chuyển map trực tiếp trên client, xác nhận đạt (`test oke ròi`); chốt trạng thái Done (`p95` tải cao và `reload()` mới kiểm chứng qua unit test). | Không đổi mã Java sau `35271e6a`; cập nhật [KE_HOACH_FIX_P0_P1_P2.md](../../KE_HOACH_FIX_P0_P1_P2.md) và [CHANGELOG.md](../../CHANGELOG.md). | **Done**. |
 
 ## Trước khi đánh dấu Done
 
-- [ ] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (đã đạt unit test `2.879` assertion; còn chờ test chuyển map trên client/server thật).
+- [x] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (đạt `2.879` assertion + test chuyển map trên client `Mod Vũ Đăng V231`; `p95` tải cao và `reload()` mới kiểm chứng bằng unit test).
 - [x] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
 - [x] Đã cập nhật [changelog](../../CHANGELOG.md), tài liệu liên quan và [tiến độ P0–P2](../../KE_HOACH_FIX_P0_P1_P2.md).

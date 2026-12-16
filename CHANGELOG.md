@@ -4,6 +4,13 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · P1-09 & P2-09 · Nghiệm thu sau test trên server/client · Done
+
+- Người dùng đã chạy server từ bản dựng `35271e6a` (`dist\NgocRongOnline.jar` `1.520.395` byte), di chuyển bản đồ tới Thần Điện (`map 45`), quay Vòng quay May mắn ở NPC Thượng Đế và xác nhận đạt (`test oke ròi`).
+- Đánh dấu **Done** và cập nhật checkbox `[x]` trong [plan P1-09](docs/plans/P1-09-cache-tai-nguyen-chuyen-map.md), [plan P2-09](docs/plans/P2-09-vong-quay-bang-thuong-vip.md) và [KE_HOACH_FIX_P0_P1_P2.md](KE_HOACH_FIX_P0_P1_P2.md).
+- Giữ ghi chú giới hạn minh bạch: `p95` đổi map khi tải cao và `MapAssetCache.reload()` mới kiểm chứng bằng unit test (`testMapAssetCacheAndZoneMapInfo`); đối với `P2-09`, nút `"Vòng quay đặc biệt"` tại [ThuongDe.java](src/npc/list/ThuongDe.java#L145) hiện vẫn truyền `LuckyRound.USING_GOLD` (nếu đổi phí sang ngọc/vé sẽ xử lý riêng ở NPC).
+- Kiểm tra tự động trên mã nguồn cuối (`35271e6a`): `test/run-tests.ps1` đạt **`PASS: 2879 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`), `build.bat` đóng gói `dist\NgocRongOnline.jar` (`1.520.395` byte).
+
 ### 16/12/2026 · P1-09 & P2-09 · Cache tài nguyên chuyển map (`MapAssetCache`) và tách bảng thưởng Vòng quay May Mắn (`RewardService`) · Chờ kiểm thử server/client thật
 
 - **Thay đổi (`P1-09`):**
