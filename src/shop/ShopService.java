@@ -527,7 +527,7 @@ public class ShopService {
             Service.gI().sendThongBao(player, "Bạn không có đủ ngọc");
             return false;
         } else if (player.inventory.ruby < ruby) {
-            Service.gI().sendThongBao(player, "Bạn không có đủ ngọc");
+            Service.gI().sendThongBao(player, "Bạn không có đủ ruby");
             return false;
         } else if (player.inventory.coupon < coupon) {
             Service.gI().sendThongBao(player, "Bạn không có đủ điểm");
@@ -562,7 +562,7 @@ public class ShopService {
             Service.gI().sendThongBaoOK(player, "Bạn không đủ ngọc, còn thiếu " + Util.numberToMoney(gem - player.inventory.gem));
             return false;
         } else if (player.inventory.ruby < ruby) {
-            Service.gI().sendThongBaoOK(player, "Bạn không đủ ngọc, còn thiếu " + Util.numberToMoney(ruby - player.inventory.ruby));
+            Service.gI().sendThongBaoOK(player, "Bạn không đủ ruby, còn thiếu " + Util.numberToMoney(ruby - player.inventory.ruby));
             return false;
         } else if (player.inventory.coupon < coupon) {
             Service.gI().sendThongBaoOK(player, "Bạn không đủ điểm, còn thiếu " + Util.numberToMoney(coupon - player.inventory.coupon));

@@ -614,7 +614,8 @@ public class NPoint {
 
     private void setSpeed() {
         if (player.isPl()) {
-            speed = (byte) (8 + 8 * (tlSpeed / 100));
+            int calculatedSpeed = (int) Math.round(8.0 + 8.0 * tlSpeed / 100.0);
+            speed = (byte) Math.max(8, Math.min(24, calculatedSpeed));
         }
     }
 

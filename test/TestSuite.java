@@ -170,6 +170,8 @@ public final class TestSuite {
             testTradeApproval();
             testTradePersistenceAtomicity();
             testPointUpgradeCosts();
+            testVipShopOptionsAndNPointEffects();
+            testVipShopFullCoverageAndPremiumCostume();
             testImageRequestPolicy();
             testAchievementRewardBounds();
             testAdminIdentityFlag();
@@ -900,6 +902,109 @@ public final class TestSuite {
                 () -> PointUpgradeCost.calculate((byte) 2, (short) 1, 0, 0, -1, 0, 0), "negative stat rejected");
         throwsType(ArithmeticException.class,
                 () -> PointUpgradeCost.calculate((byte) 4, (short) 1, 0, 0, 0, 0, 30), "crit overflow rejected");
+    }
+
+    private static void testVipShopOptionsAndNPointEffects() {
+        Player player = new Player();
+        player.isPlayer = true;
+        player.nPoint.hpg = 10_000;
+        player.nPoint.mpg = 5_000;
+        player.nPoint.dameg = 1_000;
+        while (player.inventory.itemsBody.size() < 10) {
+            player.inventory.itemsBody.add(new Item());
+        }
+
+        player.inventory.itemsBody.set(5, shopTestItem(9_001,
+                50, 40, 77, 30, 103, 30, 95, 5, 5, 25, 16, 15));
+        player.inventory.itemsBody.set(6, shopTestItem(9_002,
+                50, 10, 77, 15, 103, 15, 95, 3, 94, 5));
+        player.inventory.itemsBody.set(7, shopTestItem(9_003,
+                50, 8, 77, 10, 103, 10, 16, 10, 101, 15));
+        player.inventory.itemsBody.set(8, shopTestItem(9_004,
+                50, 15, 77, 15, 103, 15, 95, 4, 5, 15));
+
+        player.nPoint.calPoint();
+        equal(1_912, player.nPoint.dame, "VIP equipment damage percentages stack through NPoint");
+        equal(18_911, player.nPoint.hpMax, "VIP equipment HP percentages stack through NPoint");
+        equal(9_455, player.nPoint.mpMax, "VIP equipment KI percentages stack through NPoint");
+        equal((short) 12, player.nPoint.getTileHutHp(false), "lifesteal options aggregate across costume, back item, and pet");
+        equal((short) 0, player.nPoint.getTiLeHutMp(), "the balanced VIP profile does not add KI steal");
+        equal(40, player.nPoint.tlSDCM, "critical damage options aggregate across equipment slots");
+        equal((short) 5, player.nPoint.tlGiap, "defensive VIP option is applied");
+        equal(15L, player.nPoint.tlTNSM.get(0).longValue(), "farming potential option is applied");
+        equal((byte) 10, player.nPoint.speed, "25 percent movement speed now raises base speed from 8 to 10");
+
+        player.inventory.itemsBody.set(9, shopTestItem(9_005, 16, 200));
+        player.nPoint.calPoint();
+        equal((byte) 24, player.nPoint.speed, "movement speed is capped at 24");
+        player.inventory.itemsBody.set(9, shopTestItem(9_005, 16, -100));
+        player.nPoint.calPoint();
+        equal((byte) 8, player.nPoint.speed, "negative movement modifiers cannot reduce base speed below 8");
+    }
+
+    private static Item shopTestItem(int templateId, int... optionPairs) {
+        if (optionPairs.length % 2 != 0) {
+            throw new IllegalArgumentException("Expected option id/param pairs");
+        }
+        Item item = new Item();
+        ItemTemplate template = new ItemTemplate();
+        template.id = (short) templateId;
+        item.template = template;
+        for (int i = 0; i < optionPairs.length; i += 2) {
+            int optionId = optionPairs[i];
+            item.itemOptions.add(new Item.ItemOption(
+                    new ItemOptionTemplate(optionId, "test option " + optionId, 0), optionPairs[i + 1]));
+        }
+        return item;
+    }
+
+    private static void testVipShopFullCoverageAndPremiumCostume() {
+        Player player = new Player();
+        player.isPlayer = true;
+        player.nPoint.hpg = 10_000;
+        player.nPoint.mpg = 10_000;
+        player.nPoint.dameg = 1_000;
+        while (player.inventory.itemsBody.size() < 10) {
+            player.inventory.itemsBody.add(new Item());
+        }
+
+        Item premiumCostume = shopTestItem(1_454,
+                50, 100, 77, 100, 103, 100, 95, 60, 96, 60, 5, 100,
+                14, 60, 16, 60, 94, 60, 98, 60, 99, 60, 100, 60,
+                101, 100, 106, 1, 108, 60, 116, 1, 162, 60);
+        for (Item.ItemOption option : premiumCostume.itemOptions) {
+            int optionId = option.optionTemplate.id;
+            if (optionId == 106 || optionId == 116) {
+                equal((short) 1, option.param, "premium costume effect flags remain enabled");
+            } else {
+                equal(true, option.param >= 60, "every numeric premium costume stat is at least 60");
+            }
+        }
+        player.inventory.itemsBody.set(5, premiumCostume);
+
+        Item trainingArmor = shopTestItem(1_716,
+                9, 0, 50, 25, 77, 30, 103, 30, 95, 2, 16, 15, 94, 10, 101, 15);
+        trainingArmor.template.type = 32;
+        player.inventory.itemsBody.set(6, trainingArmor);
+        player.inventory.itemsBody.set(7, shopTestItem(9_007,
+                95, 3, 16, 10, 94, 5));
+        player.inventory.itemsBody.set(8, shopTestItem(9_008,
+                95, 5, 16, 8, 94, 3));
+        player.inventory.itemsBody.set(9, shopTestItem(9_009,
+                95, 2, 16, 12, 94, 3));
+
+        player.nPoint.calPoint();
+        equal(true, player.nPoint.tlTNSM.contains(100),
+                "premium costume adds 100 percent potential and strength");
+        equal((short) 72, player.nPoint.getTileHutHp(false),
+                "premium costume and every equipped VIP category contribute lifesteal");
+        equal((short) 60, player.nPoint.getTiLeHutMp(), "premium costume adds KI steal");
+        equal((short) 81, player.nPoint.tlGiap, "armor percentage stacks across premium costume, armor, back, pet, and board");
+        equal(105, player.nPoint.tlSpeed, "speed percentage stacks across all VIP categories");
+        equal((byte) 16, player.nPoint.speed, "stacked VIP movement speed is applied by NPoint");
+        equal(true, player.nPoint.wearingTrainArmor, "training armor remains equipped with its duration option");
+        equal(40, player.nPoint.tlSubSD, "training armor retains its existing damage reduction");
+        equal(0, trainingArmor.itemOptions.get(0).param, "training armor option 9 remains its duration counter");
     }
 
     private static void testTradeSettlement() {

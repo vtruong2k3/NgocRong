@@ -4,6 +4,55 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · SHOP-01 · TN/SM 100% và cấp 100k ruby · Chờ xác nhận
+
+- Đồng bộ option `101` (`+#% tiềm năng, sức mạnh`) của Super Black Goku Rose (`item_shop_id=908`) lên `100` trong migration và seed. Hậu kiểm DB cho thấy giá trị đã là `100`; lệnh cập nhật có điều kiện không cần sửa thêm dòng nào.
+- Thêm kiểm tra `tlTNSM` nhận 100% vào test premium costume. `test/run-tests.ps1`: `PASS: 3331 assertions`; `git diff --check`: sạch. Build không chạy lại vì lượt này chỉ sửa SQL, fixture test, dữ liệu DB và tài liệu; build mã phát hành trước đó đã thành công.
+- Theo yêu cầu trước đó, cộng thêm `100.000` ruby cho `admintai` (ID `6`) bằng transaction sau khi xác nhận server dừng. Số dư DB trước/sau: `[4250003143,1016,0,0,0]` → `[4250003143,1016,100000,0,0]`; các ví khác giữ nguyên. Chờ đăng nhập lại để xác nhận trong game.
+- Cần đóng/mở lại Shop Santa hoặc đăng nhập lại để xác nhận client nạp cấu hình mới. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+### 16/12/2026 · SHOP-01 · Nâng mọi chỉ số cải trang VIP lên 60+ · Chờ restart/client
+
+- Cải trang Super Black Goku Rose (`item_shop_id=908`, template `1454`) giữ giá `100.000` ruby. Nâng 15 chỉ số số học lên ít nhất `60`; sức đánh, HP, KI và sức đánh chí mạng là `100`. Giữ `106:1` và `116:1` vì đây là cờ hiệu ứng. Đồng bộ migration `sql/shop_vip_upgrade.sql`, seed `nro.sql` và DB đang dùng.
+- `ShopVipDbPostcheck`: 17 option VIP đúng; 70 món, 528 option, không thiếu option chung/template, không trùng option; snapshot `189`. Test `PASS: 3330 assertions`; build thành công. `git diff --check` sạch.
+- Ảnh người dùng gửi vẫn hiện shop cũ. Server chưa restart nên chưa xác nhận món mới trong giao diện; giao thức shop hiện gửi ruby vào trường giá ngọc và không có source client để kiểm tra icon. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
+### 16/12/2026 · SHOP-01 · Đặt cải trang VIP giá 100.000 ruby · Chờ restart/client
+
+- Đổi Super Black Goku Rose (item_shop `908`, template `1454`) từ 2 tỷ vàng sang `type_sell=3`, giá `100000` ruby. Đồng bộ `sql/shop_vip_upgrade.sql` và `nro.sql`; cập nhật DB có điều kiện thành công 1 dòng. Hậu kiểm: 252 món vàng, 479 món ngọc, 1 món ruby; shop vẫn 70 món/528 option, không thiếu option chung, snapshot còn 189 dòng.
+- Sửa hai thông báo thiếu ruby trong [ShopService.java](src/shop/ShopService.java), để báo đúng loại tiền. Giao thức mở shop hiện gửi giá ruby vào trường ngọc; không có mã client trong kho nên biểu tượng ruby chưa xác minh sau restart.
+- Xác nhận khi người dùng hỏi: biểu tượng ruby chưa được kiểm tra trong game vì server/client chưa restart; theo packet hiện tại giá có thể hiện bằng icon ngọc. Tiêu chí UI vẫn chờ.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 3313 assertions` (bỏ qua symlink check trên Windows). `build.bat`: thành công. `git diff --check`: sạch. Cần restart và kiểm tra giao diện/client; rollback riêng chưa thử. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
+### 16/12/2026 · SHOP-01 · Đổi cải trang VIP sang vàng · Chờ restart server/client
+
+- Audit DB `nroblackgoku` trước đổi: vàng (`type_sell=0`, 252 món, tối đa 2 tỷ), ngọc (`type_sell=1`, 480 món, tối đa 10.000), không có món dùng ruby/điểm; sau khi chuyển một món VIP sang vàng, DB có 253 món vàng và 479 món ngọc. Mã mở shop chỉ có ô hiển thị giá vàng/ngọc, nên cải trang VIP dùng vàng để hiện đúng loại tiền.
+- Đổi item_shop `908` (`1454` Super Black Goku Rose) sang `type_sell=0`, giá `2.000.000.000` vàng. Đồng bộ `sql/shop_vip_upgrade.sql` và `nro.sql`; cập nhật DB có điều kiện thành công 1 dòng. `ShopVipDbPostcheck` xác nhận giá/loại tiền, 17 option, số lượng shop, option chung và snapshot 189 dòng.
+- Không sửa Java nên không chạy lại bộ test trong lượt này; lần chạy gần nhất trước đó đạt `PASS: 3313 assertions`. `git diff --check`: không có lỗi whitespace. Server cần restart để nạp lại giá; client và rollback riêng chưa kiểm tra. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
+### 16/12/2026 · SHOP-01 · Bổ sung chỉ số mọi nhóm và cải trang VIP · Chờ restart/client
+
+- Bổ sung hút HP, tốc độ chạy và giáp cho mọi món ở các tab cải trang, đeo lưng, ván bay, pet và Giáp cấp 4. Giữ `9:0` của Giáp cấp 4; thêm Super Black Goku Rose (template `1454`, item_shop `908`) với 17 option, giá cao nhất Shop VIP là `1.000` ngọc.
+- Migration đã commit trên `nroblackgoku`: 70 món, 528 option; mỗi tab không thiếu option `95/16/94`; không thiếu template/option, không trùng option; snapshot rollback 189 dòng. Đã dọn 271 dòng profile mới bị ghi nhầm vào snapshot để chỉ giữ dữ liệu gốc.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 3313 assertions`; bỏ qua kiểm tra symlink traversal trên Windows. Chưa restart server, thử rollback trên DB riêng hoặc kiểm tra giao diện/client. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
+### 16/12/2026 · SHOP-01 · Áp dụng dữ liệu Shop VIP · Chờ restart server/client
+
+- Xác nhận trước cập nhật DB `nroblackgoku` có `19/21/5/5/1` món theo tab, 188 option gốc, ID mới còn trống và đủ 18 template. Đã chạy migration qua kết nối JDBC của ứng dụng; snapshot lưu 188 dòng, thêm 18 món và ghi 364 option.
+- Kiểm tra sau cập nhật: tab có `22/26/9/11/1` món; 364 option, không thiếu template/option, không có option trùng; giáp tập luyện giữ `9:0`. DB đã đổi nhưng server cần khởi động lại để nạp shop mới.
+- Chưa thử rollback trên DB riêng và chưa xác nhận giao diện/client sau restart. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
+### 16/12/2026 · SHOP-01 · Nâng cấp Shop VIP Santa · Chờ kiểm thử DB/client
+
+- Thêm 18 món từ mẫu đã có, phân bổ chỉ số cho 69 món ở tab 52–56 và sửa `NPoint.setSpeed()` để phần trăm tốc độ nhỏ hơn 100% có hiệu lực. Bổ sung script nâng cấp có snapshot và script rollback.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 3305 assertions`; bỏ qua kiểm tra symlink traversal trên Windows. `build.bat`: thành công, tạo `dist\NgocRongOnline.jar`. Seed rà tĩnh có 22/26/9/11/1 món và 364 option mới.
+- Chưa chạy SQL trên DB, chưa thử rollback DB và chưa kiểm tra server/client thật; không ghi dữ liệu DB trong lượt này. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
+### 16/12/2026 · SHOP-01 · Rà soát ý tưởng Shop VIP Santa · Chờ chốt mức chỉ số và danh sách món
+
+- Đối chiếu `SHOP_VIP` trong `nro.sql`: hiện có `51` món — `19` cải trang, `21` đeo lưng, `5` ván bay, `5` pet và `1` giáp tập luyện. Đọc luồng nạp tab/option trong `ShopDAO`, mở shop trong `ShopService`, tính chỉ số trong `NPoint` và hồi HP/KI theo sát thương trong `SkillService`.
+- Ghi vào [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md) ý tưởng dùng mẫu sẵn có để mở rộng hàng (cải trang Hit/Black Gohan Rose; pet Capybara, Hải Ly, Thỏ Ú, Rồng Xương, Giru, Rồng Xanh, tuần lộc; thêm đeo lưng và ván bay/thú cưỡi), đồng thời đề xuất mức chỉ số thấp hơn bản nháp ban đầu vì option hút máu cộng dồn qua nhiều ô.
+- Phát hiện `NPoint.setSpeed()` chia nguyên nên option tốc độ dưới `100%` chưa có tác dụng. Chưa sửa mã, SQL hay dữ liệu shop trong lượt xin ý tưởng; chưa chạy test hoặc build. Trạng thái **Chờ chốt** mức sức mạnh và danh sách món trước khi tạo script có rollback.
+
 ### 16/12/2026 · P1-06 · Quản lý dữ liệu dùng chung (`ServerManager`/`Client`/`Zone`/`BossManager`/`PVP`/`Trade`/giải đấu/`Npc`/`Shenron`/`ChatGlobal`) · Chờ kiểm thử trên server/client thật
 
 - **Thay đổi:**
