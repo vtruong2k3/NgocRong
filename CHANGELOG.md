@@ -4,6 +4,12 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · DETU-01 · Buộc client V231 tải lại part · Chờ xác nhận client
+
+- Xác nhận client Vũ Đăng V231 ở Downloads có cache `Data Game\NR_part`; SHA-256 của cache trùng file `data/update_data/part` cũ trên server, dù DB part đã đổi. Luồng server gửi version qua `DataGame.sendVersionGame`, dữ liệu part khi client gọi `-87`, và PNG icon theo ID khi gọi `-67`.
+- Tăng `DataGame.vsData` từ `9` lên `10` để client nhận ra phiên bản khác. Không cần vá `.exe` hay sửa cache bằng tay; sau khi chạy JAR mới, `Manager.loadDatabase` sẽ dựng file part từ DB và client tải lại.
+- `test/run-tests.ps1`: lần cuối `PASS: 3941 assertions`; symlink test bỏ qua trên Windows, lỗi persistence trong log là ca mô phỏng. `build.bat`: thành công, Java 17. Còn chờ khởi động JAR mới và đăng nhập V231 để xác nhận `NR_part` đổi và sprite render. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
 ### 16/12/2026 · DETU-01 · Bổ sung đủ frame x4 cho Lân Sấm · Chờ kiểm thử client
 
 - Sửa thiếu khung ảnh: thay 3 PNG tĩnh lặp lại bằng 31 frame riêng theo cấu trúc Rose trong `data/icon/x4`: đầu `16000–16001`, thân `16002–16017`, chân `16018–16030`. Script `scripts/prepare_lan_sam_icons.ps1` cắt atlas, giữ nền trong suốt và đúng kích thước x4; tạo sheet rà tại [lan-sam-x4-frames-review.png](docs/assets/de-tu-lan-sam/lan-sam-x4-frames-review.png). Part `1689–1691` giữ pivot/offset gốc và sentinel trống.

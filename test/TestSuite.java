@@ -2645,6 +2645,8 @@ public final class TestSuite {
     }
 
     private static void testIconProviderAndMapAssets() throws IOException {
+        equal((byte) 10, DataGame.vsData,
+                "new disciple part assets bump the client data version to force cache refresh");
         Path tempRoot = Files.createTempDirectory("nro-icon-provider-");
         try {
             Path x2Dir = Files.createDirectories(tempRoot.resolve("x2"));
@@ -2791,6 +2793,15 @@ public final class TestSuite {
                     }
                 };
                 session.zoomLevel = 2;
+                DataGame.sendVersionGame(session);
+                Message versionMessage = captured.get();
+                check(versionMessage != null, "DataGame sends the current data version to the client");
+                try (DataInputStream dis = versionMessage.reader()) {
+                    equal((byte) 4, dis.readByte(), "client version packet carries the version subcommand");
+                    equal((byte) 10, dis.readByte(), "client version packet advertises data version 10");
+                }
+
+                captured.set(null);
                 DataGame.sendIcon(session, 6);
                 Message sent = captured.get();
                 check(sent != null, "DataGame.sendIcon sends packet at zoomLevel=2");

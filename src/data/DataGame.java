@@ -33,7 +33,7 @@ import player.system.Template.BgItem;
 
 public class DataGame {
 
-    public static byte vsData = 9;
+    public static byte vsData = 10;
     public static byte vsMap = 2;
     public static byte vsSkill = 1;
     public static byte vsItem = 9;

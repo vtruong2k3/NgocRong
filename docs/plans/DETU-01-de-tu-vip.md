@@ -1,6 +1,6 @@
 # DETU-01 · Đệ tử VIP và nguồn Đá mài
 
-Ngày lập 16/12/2026 · Trạng thái **Đang triển khai ngoại hình Lân Sấm bằng `data/icon` + `part`; còn chờ kiểm thử client**
+Ngày lập 16/12/2026 · Trạng thái **Đã bật đồng bộ part bằng `vsData=10`; còn chờ client V231 tải lại cache và xác nhận render**
 
 ## Mục tiêu và hiện trạng
 
@@ -51,6 +51,14 @@ Ngày lập 16/12/2026 · Trạng thái **Đang triển khai ngoại hình Lân 
 - Vận hành: sau khi sửa atlas, chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\prepare_lan_sam_icons.ps1`, áp dụng `sql/detu_vip_lan_sam_parts.sql` lên DB rồi restart server để `Manager` nạp part mới; rollback bằng `sql/detu_vip_lan_sam_parts_rollback.sql`.
 - Phạm vi: 31 PNG frame x4, script dựng lại, seed `nro.sql`, migration/rollback part rows, mapping `Pet.getAvatar/getHead/getBody/getLeg`, regression test cho toàn bộ frame/zoom/packet; chạy test suite, build Java17, migration lặp/rollback/reapply và chờ kiểm tra client sau restart.
 
+### Đồng bộ client Vũ Đăng V231 từ Downloads
+
+- Người dùng xác nhận client nằm trong `C:\Users\vtruo\Downloads\Mod Vũ Đăng V231\Mod Vũ Đăng V231`. Đây là client Windows đã đóng gói; có thư mục cache `Data Game\NR_part`, không có client source trong repo.
+- Luồng server đã hỗ trợ client cập nhật động: `MySession` gửi `DataGame.sendVersionGame`; client yêu cầu `-87` thì `Controller` gọi `DataGame.updateData` để gửi `data/update_data/part`; request `-67` gọi `DataGame.sendIcon` để gửi PNG theo ID. Vì vậy không sửa file `.exe` hay chép sprite vào cache client.
+- Đã xác nhận cache client `NR_part` có SHA-256 trùng `data/update_data/part` hiện tại; file part đang lưu trên server còn cũ so với DB mới. `DataGame.vsData` hiện là `9`. Chọn tăng lên `10` để client phát hiện phiên bản khác và yêu cầu part mới; khi khởi động server, `Manager.loadDatabase` sẽ dựng lại `data/update_data/part` từ DB.
+- Rollback: không hạ số `vsData`; nếu cần quay lui nội dung part thì dùng migration rollback, giữ version `10` để client tiếp tục tải lại dữ liệu hiện có. Rủi ro còn lại là chưa chạy client thật để xác nhận callback cập nhật cache và render.
+- Cách chạy sau build: khởi động server từ thư mục dự án để nạp part mới, sau đó đăng nhập client V231 trong Downloads. Tiêu chí: client nhận `vsData=10`, thay cache `Data Game\NR_part`, request icon IDs `16000–16030` và render pet type 5.
+
 ## Các bước triển khai
 
 1. Đã thêm recipe, chỉ số và skill đệ tử VIP; kiểm tra thiếu/đủ nguyên liệu và giữ đồ khi lỗi.
@@ -58,7 +66,8 @@ Ngày lập 16/12/2026 · Trạng thái **Đang triển khai ngoại hình Lân 
 3. Thêm map 185 dùng tile data hang động, menu vào/ra qua Santa, ngưỡng 80 tỷ ở mọi luồng chuyển map vào, quái HP 1,5–2 tỷ, damage/hút HP an toàn và chính sách rơi 1/500.
 4. Thêm regression test cho ngưỡng vào map/đường ra/tỉ lệ rơi, kiểm tra migration chạy lặp và rollback trên DB.
 5. Đã thêm 31 icon frame head/body/leg Lân Sấm và part mapping riêng cho TYPE_VIP; giữ TYPE_PET=4 không đổi.
-6. Chạy test suite, `build.bat`, kiểm tra migration part lặp/rollback/reapply và `git diff --check`; chờ kiểm thử ngoại hình trên client sau restart.
+6. Tăng `DataGame.vsData` từ 9 lên 10 để client tải lại part cache; kiểm thử packet version.
+7. Chạy test suite, `build.bat`, kiểm tra migration part lặp/rollback/reapply và `git diff --check`; chờ kiểm thử ngoại hình trên client sau restart.
 
 ## Tiêu chí nghiệm thu và kiểm thử
 
@@ -70,6 +79,7 @@ Ngày lập 16/12/2026 · Trạng thái **Đang triển khai ngoại hình Lân 
 | Map DB và tile | Tiền kiểm ID164/185; migration hai lần; rollback; áp dụng lại; hậu kiểm hàng, tile binary và tọa độ | Map185 tên `Mỏ Đá`, tile31/bg18, 17 quái HP 1,5–2 tỷ và NPC Santa; map164 tên khác/asset cũ không bị ghi đè hoặc xóa | JDBC: migration chạy hai lần chỉ còn một hàng ID185 (tên UTF-8 `Mỏ Đá`, tile31/bg18); ID164 Mỏ Đá Mài do phiên bản farm cũ tạo được dọn; rollback về 0 hàng farm, áp dụng lại còn đúng 1. Tile185 trùng SHA-256/bytes map160, 60×80; 17 tọa độ mob và Santa `(120,192)` nằm trên tile top; entry `(48,192)` cũng nằm trên tile top. Ảnh client chưa xác minh. | Đạt DB/file; chờ client |
 | Concept art Lân Sấm | Mở 2 PNG trong `docs/assets/de-tu-lan-sam/` | Có sheet ngoại hình và các nhóm chuyển động/kỹ năng, nền trong suốt | Xem trực quan; PNG RGBA, 1261×1247 và 1448×1086 | Đạt concept, chưa tích hợp client |
 | Part/icon Lân Sấm | `testIconProviderAndMapAssets`, đối chiếu `part` IDs 1689–1691 và đủ icon 16000–16030 | Đủ 2 đầu + 16 thân + 13 chân khác nhau; mỗi frame PNG alpha đúng footprint và đọc được ở zoom 1–4; TYPE_VIP part mới; TYPE_PET=4 giữ Rose | `test/run-tests.ps1`: `PASS: 3937 assertions`; test kiểm tra đủ 31 frame khác nhau, kích thước x4, alpha, zoom x1–x3 và seed part. JDBC: 3 part đúng chuỗi data, không có part sai; migration hai lần, rollback về 0 hàng mới, áp dụng lại hai lần vẫn còn 3 part. | Đạt test/DB |
+| Đồng bộ part cache client V231 | Cache `Data Game/NR_part`; `DataGame.sendVersionGame`, request `-87`, file `data/update_data/part` | Khác `vsData` khiến client tải lại part; server gửi đủ part 1689–1691 và icon ID 16000–16030 | Cache client và part file server cũ có cùng SHA-256; `DataGame.vsData` đã đổi 9→10. `testIconProviderAndMapAssets` xác nhận packet có subcommand 4 rồi version 10; `test/run-tests.ps1`: `PASS: 3941 assertions`; `build.bat` thành công. Chưa restart server/client để xác nhận cache tải lại. | Đạt code/test/build; chờ client |
 | Ngoại hình Lân Sấm trong game | Restart server, đăng nhập pet type 5 và kiểm tra ở client | Client tải/render đủ các frame đầu/thân/chân khi đứng, chạy, đánh và dùng skill | Chưa restart server/client để xác nhận render thật; có sheet rà frame trong `docs/assets/de-tu-lan-sam/lan-sam-x4-frames-review.png` | Chờ client |
 | Đệ tử lưu/nạp và client | Restart, đăng nhập lại, xem ngoại hình, thử combat và nhặt đá với pet | Pet type/skill/trang bị còn nguyên; map vào/ra và drop hoạt động đúng trên client | Chưa restart/kiểm tra client; source client không có trong repo | Chờ kiểm thử |
 
@@ -77,6 +87,7 @@ Ngày lập 16/12/2026 · Trạng thái **Đang triển khai ngoại hình Lân 
 
 | Ngày | Thay đổi và lý do | Môi trường, lệnh, kết quả và lỗi đã sửa | Trạng thái và bước tiếp |
 |---|---|---|---|
+| 16/12/2026 | Người dùng nói client chỉ có trong Downloads và hỏi server code đã đủ để hiển thị chưa. | Tìm thấy client Vũ Đăng V231 đã đóng gói và cache `Data Game\NR_part`; rà `DataGame.sendVersionGame`, request `-87`→`updateData`, request `-67`→`sendIcon`, `Manager.loadDatabase`. SHA-256 cache part của client trùng file server cũ; bump `vsData` 9→10. Test packet version và cả suite `PASS: 3941 assertions`; build Java 17 thành công. | Đạt code/test/build; cần chạy JAR mới để `Manager` dựng part từ DB, sau đó đăng nhập client và kiểm tra cache/render. |
 | 16/12/2026 | Người dùng báo bộ x4 còn thiếu nhiều frame; sửa từ 3 ảnh tĩnh sang 31 khung tách đúng cấu trúc part Rose. | Tạo atlas trong `docs/assets/de-tu-lan-sam/parts-source/`, script sinh icon `16000–16030` và sheet rà `lan-sam-x4-frames-review.png`; SHA-256 xác nhận 2/2 đầu, 16/16 thân, 13/13 chân là ảnh khác nhau; rà viền 31 ảnh không có pixel vẽ chạm mép. DB `nroblackgoku`: migration chạy hai lần; rollback xóa đúng 3 part và khôi phục snapshot; reapply hai lần; SQL hậu kiểm 3 part khớp đủ data, 0 sai lệch. `test/run-tests.ps1`: lần cuối `PASS: 3937 assertions` (symlink test bị bỏ qua trên tài khoản Windows; lỗi persistence trong log là ca mô phỏng). `build.bat`: thành công, Java 17. `git diff --check`: exit 0; chỉ cảnh báo LF/CRLF. | Đạt icon/seed/migration/test/build; chờ xác nhận hiển thị trên client sau restart. |
 | 16/12/2026 | Người dùng báo bộ đầu/thân/chân x4 còn thiếu nhiều frame; nhận ra bản đầu chỉ lặp 3 icon tĩnh. | Rà lại part Rose: 3 slot đầu (2 ảnh + sentinel), 17 thân (16 ảnh + sentinel), 14 chân (13 ảnh + sentinel); mở các icon x4 làm mẫu. Cập nhật phương án trước khi sửa tiếp: tạo 31 frame PNG, giữ offsets/pivot tương thích. | Đang làm: sinh atlas đủ frame, tách/căn icon, cập nhật part seed/migration/test. |
 | 16/12/2026 | Người dùng chỉ ra PNG mảnh thân/đầu/chân đã tách trong data; rà lại kho icon và sửa hướng tích hợp. | Xác nhận `data/icon/x4` có icon part như `14298/14304/14320`; `DataGame.sendIcon` đọc qua `IconProvider`, có fallback scale x4→x1/x2/x3. Kế hoạch dùng icon IDs `16000–16002` và part IDs `1689–1691`; cập nhật plan trước khi sửa mã/DB/assets. | Đang làm: dựng 3 part PNG Lân Sấm, triển khai mapping pet, migration/rollback và test. |
