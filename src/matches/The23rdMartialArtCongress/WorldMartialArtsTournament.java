@@ -33,6 +33,7 @@ public final class WorldMartialArtsTournament implements Runnable {
     public int typeEnd;
     private final int gemReward;
     private final int goldReward;
+    private final boolean skipFinishDelays;
     private long competitionStartedAt;
 
     public WorldMartialArtsTournament(Player player_1, Player player_2, Zone zone, int gemReward, int goldReward) {
@@ -41,10 +42,36 @@ public final class WorldMartialArtsTournament implements Runnable {
         this.zone = zone;
         this.gemReward = Math.max(0, gemReward);
         this.goldReward = Math.max(0, goldReward);
+        this.skipFinishDelays = false;
         this.timeUp = 0;
         this.timeDown = 0;
         this.competing = true;
         this.init();
+    }
+
+    private WorldMartialArtsTournament(Player player_1, Player player_2, Zone zone, int gemReward, int goldReward,
+            boolean skipFinishDelays) {
+        this.player_1 = player_1;
+        this.player_2 = player_2;
+        this.zone = zone;
+        this.gemReward = Math.max(0, gemReward);
+        this.goldReward = Math.max(0, goldReward);
+        this.skipFinishDelays = skipFinishDelays;
+        this.timeUp = 0;
+        this.timeDown = 180;
+        this.competing = true;
+    }
+
+    /** Creates an isolated match without changing maps or starting a background thread for unit tests. */
+    public static WorldMartialArtsTournament createForTest(Player player1, Player player2, Zone zone,
+            int gemReward, int goldReward) {
+        return new WorldMartialArtsTournament(player1, player2, zone, gemReward, goldReward, true);
+    }
+
+    /** Computes remaining round countdown in seconds from real elapsed competition millis (180..0). */
+    public static int computeRemainingSeconds(long elapsedMillis) {
+        long remainingMillis = Math.max(0L, 180_000L - Math.max(0L, elapsedMillis));
+        return (int) ((remainingMillis + 999L) / 1000L);
     }
 
     private void init() {
@@ -124,8 +151,7 @@ public final class WorldMartialArtsTournament implements Runnable {
             return;
         }
         long elapsedMillis = System.currentTimeMillis() - competitionStartedAt;
-        long remainingMillis = Math.max(0L, 180_000L - elapsedMillis);
-        timeDown = (int) ((remainingMillis + 999L) / 1000L);
+        timeDown = computeRemainingSeconds(elapsedMillis);
         fallOut();
         if (!competing) {
             return;
@@ -245,7 +271,9 @@ public final class WorldMartialArtsTournament implements Runnable {
             }
 
             // Xử lý thưởng cho người thắng
-            Functions.sleep(250);
+            if (!skipFinishDelays) {
+                Functions.sleep(250);
+            }
             if (plWin != null) {
                 if (goldReward > 0) {
                     long previousGold = plWin.inventory.gold;
@@ -269,13 +297,19 @@ public final class WorldMartialArtsTournament implements Runnable {
                 }
                 Service.gI().sendMoney(plWin);
                 // Quà rơi thêm của trận đấu, tách biệt với thưởng tiền/ngọc và thưởng vô địch.
-                Service.gI().dropAndPickItem(plWin, 190, Util.nextInt(10000, 1000000));
+                if (plWin.zone != null) {
+                    Service.gI().dropAndPickItem(plWin, 190, Util.nextInt(10000, 1000000));
+                }
             }
 
             // Di chuyển người thắng và thua
-            Service.gI().setPos(npc, npc.location.x, 312);
-            npcChat();
-            Functions.sleep(4750);
+            if (npc != null && npc.location != null) {
+                Service.gI().setPos(npc, npc.location.x, 312);
+                npcChat();
+            }
+            if (!skipFinishDelays) {
+                Functions.sleep(4750);
+            }
 
             if (plWin != null && plWin.zone != null) {
                 plWin.nPoint.setFullHpMp();

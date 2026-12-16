@@ -1,8 +1,25 @@
 import combine.CheTaoTrangBiThienSu;
 import combine.CombineService;
+import boss.Boss;
+import boss.BossData;
+import boss.BossManager.BossManager;
+import consts.BossStatus;
 import consts.ConstMap;
 import consts.ConstNpc;
 import consts.ConstPlayer;
+import consts.ConstTournament;
+import dungeon.TreasureUnderSea;
+import matches.The23rdMartialArtCongress.WorldMartialArtsTournament;
+import matches.tournament.WorldMartialArtsTournamentManager;
+import mob.Mob;
+import mob.MobEffectSkill;
+import mob.bigboss.RobotBaoVe;
+import mob.bigboss.VuaBachTuoc;
+import player.Enemy;
+import player.Service.FriendAndEnemyService;
+import player.Service.InventoryService;
+import services.ItemService;
+import services.shenron.SummonDragon;
 import data.DataGame;
 import data.IconProvider;
 import data.ImageRequestPolicy;
@@ -129,6 +146,11 @@ public final class TestSuite {
             testAdminPetSelectionMenu();
             testAdminTargetPetAndEggHatching();
             testServerAdminControlPanel();
+            testBossPrepareBomAndMobDeathOnce();
+            testShenronWishFlowAndRewards();
+            testTournamentRealTimeAndRewards();
+            testTreasureUnderSeaBossStats();
+            testItemBodyToBoxAndEnemyList();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -2966,6 +2988,476 @@ public final class TestSuite {
         } finally {
             ServerControlFrame.disposeIfOpen();
             Manager.RATE_EXP_SERVER = previousExpRate;
+        }
+    }
+
+    private static void testBossPrepareBomAndMobDeathOnce() throws Exception {
+        ensureDummySkillClasses();
+        Boss testBoss = null;
+        map.Map testMap = new map.Map(0, "BomMap", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        Zone testZone = testMap.zones.get(0);
+        Manager.MAPS.add(testMap);
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<Message> outbound = new ArrayList<>();
+            MySession session = new MySession(client) {
+                @Override
+                public void sendMessage(Message msg) {
+                    outbound.add(new Message(msg.command, msg.getData()));
+                }
+            };
+
+            Player observer = new Player();
+            observer.id = 9901;
+            observer.isPlayer = true;
+            observer.name = "ObserverBom";
+            observer.setSession(session);
+            observer.nPoint.hpg = 500_000;
+            observer.nPoint.hpMax = 500_000;
+            observer.nPoint.hp = 500_000;
+            observer.zone = testZone;
+            testZone.addPlayer(observer);
+
+            Mob targetMob = new Mob();
+            targetMob.id = 1;
+            targetMob.zone = testZone;
+            targetMob.point.maxHp = 1000;
+            targetMob.point.hp = 1000;
+            targetMob.status = 5;
+            testZone.mobs.add(targetMob);
+
+            BossData data = new BossData("TestBomBoss", ConstPlayer.XAYDA,
+                    new short[]{1, 2, 3, -1, -1, -1}, 1000, new int[]{10_000},
+                    new int[]{0}, new int[][]{{Skill.DRAGON, 1, 100}},
+                    new String[]{}, new String[]{}, new String[]{}, 0);
+            AtomicInteger bossDieCount = new AtomicInteger();
+            testBoss = new Boss(-99001, data) {
+                @Override
+                public void setDie(Player plAtt) {
+                    this.nPoint.hp = 0;
+                }
+
+                @Override
+                public void die(Player plKill) {
+                    bossDieCount.incrementAndGet();
+                    this.changeStatus(BossStatus.DIE);
+                }
+
+                @Override
+                public void active() {
+                }
+
+                @Override
+                public void checkPlayerDie(Player player) {
+                }
+            };
+            testBoss.zone = testZone;
+            testBoss.bossStatus = BossStatus.ACTIVE;
+            testBoss.nPoint.hpMax = 10_000;
+            testBoss.nPoint.hp = 10_000;
+            testZone.addPlayer(testBoss);
+
+            long t0 = System.currentTimeMillis();
+            testBoss.setBom(null);
+            check(testBoss.prepareBom, "setBom enters non-blocking prepareBom state");
+            equal((byte) 1, (byte) (testBoss.nPoint.hp == 1 ? 1 : 0), "setBom reduces boss HP to 1");
+            check(!testBoss.stepPrepareBom(t0 + 1000L), "prepareBom does not explode before 2500ms");
+            check(testBoss.prepareBom && bossDieCount.get() == 0, "boss waits cleanly in update loop");
+
+            check(testBoss.stepPrepareBom(t0 + 2600L), "prepareBom explodes at >= 2500ms");
+            check(!testBoss.prepareBom, "prepareBom resets after explosion");
+            equal(1, bossDieCount.get(), "boss dies once upon self-destruct");
+            check(testBoss.isDie(), "boss marked dead");
+            check(observer.nPoint.hp < 500_000, "self-destruct deals AoE damage to players in zone");
+
+            // Leaving map mid-countdown cancels pending explosion cleanly
+            testBoss.bossStatus = BossStatus.ACTIVE;
+            testBoss.nPoint.hp = 10_000;
+            testBoss.setBom(null);
+            testBoss.bossStatus = BossStatus.LEAVE_MAP;
+            check(!testBoss.stepPrepareBom(System.currentTimeMillis() + 5000L),
+                    "leaving map cancels pending prepareBom without dying");
+            check(!testBoss.prepareBom, "prepareBom cleared after leaveMap cancel");
+            equal(1, bossDieCount.get(), "cancelled prepareBom must not trigger die()");
+
+            // MobEffectSkill removes blind only while blinded, never spamming on repeated ticks
+            Mob effectMob = new Mob();
+            effectMob.id = 2;
+            effectMob.zone = testZone;
+            effectMob.point.maxHp = 500;
+            effectMob.point.hp = 500;
+            outbound.clear();
+            MobEffectSkill effectSkill = effectMob.effectSkill;
+            effectSkill.update();
+            equal(0L, outbound.stream().filter(m -> m.command == -124).count(),
+                    "unblinded mob must not emit blind-clear packets");
+            effectSkill.setStartBlindDCTT(System.currentTimeMillis(), 60_000);
+            effectMob.point.hp = 0; // mob dies while blinded
+            effectSkill.update();
+            check(!effectSkill.isBlindDCTT, "dead mob clears blind flag");
+            long clearPacketsFirst = outbound.stream().filter(m -> m.command == -124).count();
+            equal(1L, clearPacketsFirst, "blind clear packet sent once when mob dies");
+            effectSkill.update();
+            equal(clearPacketsFirst, outbound.stream().filter(m -> m.command == -124).count(),
+                    "repeated update on dead mob must not re-send blind clear packet");
+
+            // RobotBaoVe & VuaBachTuoc emit death packet once per death and reset on respawn
+            Mob rbTemplate = new Mob();
+            rbTemplate.id = 3;
+            rbTemplate.zone = testZone;
+            rbTemplate.point.maxHp = 1000;
+            RobotBaoVe robot = new RobotBaoVe(rbTemplate);
+            robot.zone = testZone;
+            robot.point.hp = 0;
+            outbound.clear();
+            robot.update();
+            robot.update();
+            equal(1L, outbound.stream().filter(m -> m.command == 102).count(),
+                    "RobotBaoVe sends death notification once while dead");
+            robot.point.hp = 500;
+            robot.lastBigBossAttackTime = System.currentTimeMillis();
+            robot.update(); // alive resets deathNotified
+            robot.point.hp = 0;
+            robot.update();
+            equal(2L, outbound.stream().filter(m -> m.command == 102).count(),
+                    "RobotBaoVe sends death notification again after respawn then death");
+
+            Mob vbtTemplate = new Mob();
+            vbtTemplate.id = 4;
+            vbtTemplate.zone = testZone;
+            vbtTemplate.point.maxHp = 1000;
+            VuaBachTuoc vbt = new VuaBachTuoc(vbtTemplate);
+            vbt.zone = testZone;
+            vbt.point.hp = 0;
+            outbound.clear();
+            vbt.update();
+            vbt.update();
+            equal(1L, outbound.stream().filter(m -> m.command == 102).count(),
+                    "VuaBachTuoc sends death notification once while dead");
+            vbt.point.hp = 500;
+            vbt.lastBigBossAttackTime = System.currentTimeMillis();
+            vbt.update();
+            vbt.point.hp = 0;
+            vbt.update();
+            equal(2L, outbound.stream().filter(m -> m.command == 102).count(),
+                    "VuaBachTuoc resets flag on respawn and notifies next death once");
+        } finally {
+            if (testBoss != null) {
+                BossManager.gI().removeBoss(testBoss);
+            }
+            Manager.MAPS.remove(testMap);
+        }
+    }
+
+    private static void testShenronWishFlowAndRewards() throws IOException {
+        ensureDummySkillClasses();
+        Manager.ITEM_TEMPLATES.clear();
+        Manager.ITEM_OPTION_TEMPLATES.clear();
+        for (int i = 0; i <= 80; i++) {
+            ItemOptionTemplate opt = new ItemOptionTemplate();
+            opt.id = i;
+            opt.name = "Opt#" + i;
+            opt.type = 0;
+            Manager.ITEM_OPTION_TEMPLATES.add(opt);
+        }
+        ItemTemplate pantsTemplate = new ItemTemplate();
+        pantsTemplate.id = 100;
+        pantsTemplate.name = "Quan Test";
+        pantsTemplate.type = 1;
+        pantsTemplate.gender = 0;
+        Manager.ITEM_TEMPLATES.add(pantsTemplate);
+
+        map.Map testMap = new map.Map(0, "LangAruWish", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        Zone testZone = testMap.zones.get(0);
+        Manager.MAPS.add(testMap);
+
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<Message> outbound = new ArrayList<>();
+            MySession session = new MySession(client) {
+                @Override
+                public void sendMessage(Message msg) {
+                    outbound.add(new Message(msg.command, msg.getData()));
+                }
+            };
+
+            Player summoner = new Player();
+            summoner.id = 9911;
+            summoner.isPlayer = true;
+            summoner.name = "WishMaker";
+            summoner.gender = ConstPlayer.TRAI_DAT;
+            summoner.setSession(session);
+            summoner.zone = testZone;
+            testZone.addPlayer(summoner);
+            while (summoner.inventory.itemsBody.size() < 8) {
+                summoner.inventory.itemsBody.add(ItemService.gI().createItemNull());
+            }
+
+            Player intruder = new Player();
+            intruder.id = 9912;
+            intruder.isPlayer = true;
+            intruder.name = "Intruder";
+            intruder.setSession(session);
+
+            // 1. Page cycle 1 -> 2 -> 3 -> 1
+            SummonDragon sd = SummonDragon.createForTest();
+            sd.prepareActiveWishForTest(summoner, (byte) 1, ConstNpc.SHENRON_1_1);
+            sd.handleWishMenuSelection(summoner, ConstNpc.SHENRON_1_1,
+                    SummonDragon.SHENRON_1_STAR_WISHES_1.length - 1);
+            equal(ConstNpc.SHENRON_1_2, summoner.idMark.getIndexMenu(), "Page 1 advances to page 2");
+            sd.handleWishMenuSelection(summoner, ConstNpc.SHENRON_1_2,
+                    SummonDragon.SHENRON_1_STAR_WISHES_2.length - 1);
+            equal(ConstNpc.SHENRON_1_3, summoner.idMark.getIndexMenu(), "Page 2 advances to page 3");
+            sd.handleWishMenuSelection(summoner, ConstNpc.SHENRON_1_3,
+                    SummonDragon.SHENRON_1_STAR_WISHES_3.length - 1);
+            equal(ConstNpc.SHENRON_1_1, summoner.idMark.getIndexMenu(), "Page 3 loops back to page 1");
+
+            // 2. +10B gold adds safely without overwriting existing gold, and clamps at 200B
+            summoner.inventory.gold = 5_000_000_000L;
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_1_1, (byte) 0);
+            sd.confirmWish(intruder); // wrong confirmer must be ignored
+            equal(5_000_000_000L, summoner.inventory.gold, "Intruder confirmWish must not mutate summoner gold");
+            check(sd.isShenronAppear(), "Intruder confirmWish keeps Shenron active");
+            sd.confirmWish(summoner);
+            equal(15_000_000_000L, summoner.inventory.gold, "Page 1 gold wish adds +10B to existing gold");
+            check(!sd.isShenronAppear(), "Completed wish closes Shenron");
+
+            summoner.inventory.gold = Inventory.LIMIT_GOLD - 2_000_000_000L;
+            sd.prepareActiveWishForTest(summoner, (byte) 1, ConstNpc.SHENRON_1_1);
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_1_1, (byte) 0);
+            sd.confirmWish(summoner);
+            equal(Inventory.LIMIT_GOLD, summoner.inventory.gold, "+10B wish clamps cleanly at 200B LIMIT_GOLD");
+
+            // 3. 2-star & 3-star gold wishes add 200M / 20M instead of jumping to LIMIT_GOLD
+            summoner.inventory.gold = 1_900_000_000L;
+            sd.prepareActiveWishForTest(summoner, (byte) 2, ConstNpc.SHENRON_2);
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_2, (byte) 2);
+            sd.confirmWish(summoner);
+            equal(2_100_000_000L, summoner.inventory.gold,
+                    "2-star gold wish adds +200M cleanly without jumping to LIMIT_GOLD");
+
+            summoner.inventory.gold = 1_990_000_000L;
+            sd.prepareActiveWishForTest(summoner, (byte) 3, ConstNpc.SHENRON_3);
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_3, (byte) 2);
+            sd.confirmWish(summoner);
+            equal(2_010_000_000L, summoner.inventory.gold,
+                    "3-star gold wish adds +20M cleanly without jumping to LIMIT_GOLD");
+
+            // 4. Page 3 upgrades player pant + pet pant, rejects when pet missing
+            sd.prepareActiveWishForTest(summoner, (byte) 1, ConstNpc.SHENRON_1_3);
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_1_3, (byte) 1); // pet missing
+            sd.confirmWish(summoner);
+            check(sd.isShenronAppear(), "Missing pet rejects wish and keeps Shenron open");
+
+            Item playerPants = new Item();
+            playerPants.template = pantsTemplate;
+            playerPants.quantity = 1;
+            playerPants.itemOptions.add(new Item.ItemOption(22, 100)); // +100 HP -> 110
+            playerPants.itemOptions.add(new Item.ItemOption(72, 2));   // level 2 -> 3
+            summoner.inventory.itemsBody.set(1, playerPants);
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_1_3, (byte) 0);
+            sd.confirmWish(summoner);
+            equal(110, playerPants.itemOptions.get(0).param, "Page 3 pant wish boosts upgradable stat by 10%");
+            equal(3, playerPants.itemOptions.get(1).param, "Page 3 pant wish increments upgrade level option 72");
+            check(!sd.isShenronAppear(), "Successful page 3 pant wish finishes Shenron");
+
+            Pet pet = new Pet(summoner);
+            pet.id = -summoner.id;
+            while (pet.inventory.itemsBody.size() < 8) {
+                pet.inventory.itemsBody.add(ItemService.gI().createItemNull());
+            }
+            Item petPants = new Item();
+            petPants.template = pantsTemplate;
+            petPants.quantity = 1;
+            petPants.itemOptions.add(new Item.ItemOption(23, 200)); // +200 KI -> 220
+            pet.inventory.itemsBody.set(1, petPants);
+            summoner.pet = pet;
+            sd.prepareActiveWishForTest(summoner, (byte) 1, ConstNpc.SHENRON_1_3);
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_1_3, (byte) 1);
+            sd.confirmWish(summoner);
+            equal(220, petPants.itemOptions.get(0).param, "Page 3 pet pant wish boosts pet pant stat by 10%");
+            equal(1, petPants.itemOptions.stream().filter(o -> o.optionTemplate.id == 72 && o.param == 1).count(),
+                    "Pet pant receives level 1 option 72");
+        } finally {
+            Manager.MAPS.remove(testMap);
+            Manager.ITEM_TEMPLATES.clear();
+            Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
+    }
+
+    private static void testTournamentRealTimeAndRewards() throws IOException {
+        equal(180, WorldMartialArtsTournament.computeRemainingSeconds(0L), "Elapsed 0ms -> 180s left");
+        equal(90, WorldMartialArtsTournament.computeRemainingSeconds(90_000L), "Elapsed 90000ms -> 90s left");
+        equal(1, WorldMartialArtsTournament.computeRemainingSeconds(179_001L), "Elapsed 179001ms -> 1s ceiling");
+        equal(0, WorldMartialArtsTournament.computeRemainingSeconds(180_000L), "Elapsed 180000ms -> 0s left");
+        equal(0, WorldMartialArtsTournament.computeRemainingSeconds(240_000L), "Overdue elapsed -> clamped 0s");
+
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<Message> outbound = new ArrayList<>();
+            MySession session = new MySession(client) {
+                @Override
+                public void sendMessage(Message msg) {
+                    outbound.add(new Message(msg.command, msg.getData()));
+                }
+            };
+
+            // Verify all 5 tournament ranks award configured gem/gold once, never twice
+            for (int rank = 0; rank < ConstTournament.tournamentNames.length; rank++) {
+                Player winner = new Player();
+                winner.id = 9920 + rank;
+                winner.isPlayer = true;
+                winner.name = "Winner" + rank;
+                winner.setSession(session);
+                Player loser = new Player();
+                loser.id = 9930 + rank;
+                loser.isPlayer = true;
+                loser.name = "Loser" + rank;
+                loser.setSession(session);
+
+                int gem = ConstTournament.tournamentGems[rank];
+                int gold = ConstTournament.tournamentGolds[rank];
+                WorldMartialArtsTournament match = WorldMartialArtsTournament.createForTest(
+                        winner, loser, null, gem, gold);
+                match.plWin = winner;
+                match.plLose = loser;
+                match.typeEnd = 2;
+
+                match.finish();
+                match.finish(); // duplicate finish call must be ignored
+                equal(gold, winner.inventory.gold, "Rank " + rank + " grants configured gold reward once");
+                equal(gem, winner.inventory.gem, "Rank " + rank + " grants configured gem reward once");
+                WorldMartialArtsTournamentManager.gI().listWait.remove(Long.valueOf(winner.id));
+            }
+        }
+    }
+
+    private static void testTreasureUnderSeaBossStats() {
+        check(!TreasureUnderSea.isValidLevel(0), "Level 0 rejected");
+        check(!TreasureUnderSea.isValidLevel(-1), "Negative level rejected");
+        check(!TreasureUnderSea.isValidLevel(111), "Level 111 rejected");
+        check(TreasureUnderSea.isValidLevel(1) && TreasureUnderSea.isValidLevel(110), "Levels 1..110 accepted");
+
+        throwsType(IllegalArgumentException.class, () -> TreasureUnderSea.calculateBossMaxHealth(0),
+                "Out-of-range level throws on boss HP");
+        throwsType(IllegalArgumentException.class, () -> TreasureUnderSea.calculateBossDamage(111),
+                "Out-of-range level throws on boss damage");
+
+        equal(200_000_000, TreasureUnderSea.calculateBossMaxHealth(1), "Level 1 boss HP = 200M");
+        equal(200_000, TreasureUnderSea.calculateBossDamage(1), "Level 1 boss damage = 200K");
+
+        equal(2_000_000_000, TreasureUnderSea.calculateBossMaxHealth(10), "Level 10 boss HP = 2B");
+        equal(2_000_000, TreasureUnderSea.calculateBossDamage(10), "Level 10 boss damage = 2M");
+
+        equal(2_000_000_000, TreasureUnderSea.calculateBossMaxHealth(11), "Level 11 boss HP capped at 2B");
+        equal(2_200_000, TreasureUnderSea.calculateBossDamage(11), "Level 11 boss damage scales smoothly");
+
+        equal(2_000_000_000, TreasureUnderSea.calculateBossMaxHealth(110), "Level 110 boss HP capped at 2B (no overflow)");
+        equal(22_000_000, TreasureUnderSea.calculateBossDamage(110), "Level 110 boss damage = 22M");
+        equal(25_833_500, TreasureUnderSea.calculateMobStat(110, 4697L, 50),
+                "Level 110 mob HP computes exact product without overflow");
+        equal(2_000_000_000, TreasureUnderSea.calculateMobStat(110, 3107L * 50L, 150),
+                "High multiplier level 110 mob stat caps cleanly at 2B without negative wrap");
+    }
+
+    private static void testItemBodyToBoxAndEnemyList() throws IOException {
+        ensureDummySkillClasses();
+        Manager.ITEM_TEMPLATES.clear();
+        ItemTemplate gear = new ItemTemplate();
+        gear.id = 200;
+        gear.name = "Ao Test";
+        gear.type = 0;
+        gear.part = 1;
+        Manager.ITEM_TEMPLATES.add(gear);
+
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<Message> outbound = new ArrayList<>();
+            MySession session = new MySession(client) {
+                @Override
+                public void sendMessage(Message msg) {
+                    outbound.add(new Message(msg.command, msg.getData()));
+                }
+            };
+
+            Player player = new Player();
+            player.id = 9940;
+            player.isPlayer = true;
+            player.name = "BodyBoxTester";
+            player.setSession(session);
+            for (int i = 0; i < 8; i++) {
+                player.inventory.itemsBody.add(ItemService.gI().createItemNull());
+            }
+            for (int i = 0; i < 3; i++) {
+                Item filled = new Item();
+                filled.template = gear;
+                filled.quantity = 1;
+                player.inventory.itemsBox.add(filled);
+            }
+
+            Item armor = new Item();
+            armor.template = gear;
+            armor.quantity = 1;
+            Item accessory = new Item();
+            accessory.template = gear;
+            accessory.quantity = 1;
+            player.inventory.itemsBody.set(0, armor);
+            player.inventory.itemsBody.set(7, accessory);
+
+            // 1. Out-of-bounds, empty slot, and full box leave items untouched
+            InventoryService.gI().itemBodyToBox(player, -1);
+            InventoryService.gI().itemBodyToBox(player, 8);
+            InventoryService.gI().itemBodyToBox(player, 2); // null slot
+            equal(2L, player.inventory.itemsBody.stream().filter(Item::isNotNullItem).count(),
+                    "Invalid index or empty slot leaves body items unchanged");
+
+            outbound.clear();
+            InventoryService.gI().itemBodyToBox(player, 0); // box is full (3/3)
+            equal(armor, player.inventory.itemsBody.get(0), "Full box refuses transfer and keeps body item");
+            equal(3L, player.inventory.itemsBox.stream().filter(Item::isNotNullItem).count(),
+                    "Full box count stays 3");
+
+            // 2. Open box slots move first (0) and last (7) slots cleanly conserving total count
+            player.inventory.itemsBox.add(ItemService.gI().createItemNull());
+            player.inventory.itemsBox.add(ItemService.gI().createItemNull());
+            InventoryService.gI().itemBodyToBox(player, 0);
+            InventoryService.gI().itemBodyToBox(player, 7);
+            check(!player.inventory.itemsBody.get(0).isNotNullItem(), "Slot 0 cleared after transfer");
+            check(!player.inventory.itemsBody.get(7).isNotNullItem(), "Last slot 7 cleared after transfer");
+            equal(armor, player.inventory.itemsBox.get(3), "First transferred item placed into box slot 3");
+            equal(accessory, player.inventory.itemsBox.get(4), "Last transferred item placed into box slot 4");
+            equal(5L, player.inventory.itemsBox.stream().filter(Item::isNotNullItem).count(),
+                    "Total items conserved across body and box");
+
+            // 3. FriendAndEnemyService.addEnemy deduplicates by enemy.id and ignores self
+            Player enemyA = new Player();
+            enemyA.id = 9941;
+            enemyA.name = "EnemyA";
+            enemyA.setSession(session);
+            Player enemyB = new Player();
+            enemyB.id = 9942;
+            enemyB.name = "EnemyB";
+            enemyB.setSession(session);
+            for (int i = 0; i < 8; i++) {
+                enemyA.inventory.itemsBody.add(ItemService.gI().createItemNull());
+                enemyB.inventory.itemsBody.add(ItemService.gI().createItemNull());
+            }
+
+            FriendAndEnemyService.gI().addEnemy(player, player); // self ignored
+            FriendAndEnemyService.gI().addEnemy(player, enemyA);
+            FriendAndEnemyService.gI().addEnemy(player, enemyB);
+            FriendAndEnemyService.gI().addEnemy(player, enemyA); // duplicate ignored
+            equal(2, player.enemies.size(), "Enemy list keeps distinct [A, B] without duplicating A");
+            equal(9941, player.enemies.get(0).id, "First enemy ID matches A");
+            equal(9942, player.enemies.get(1).id, "Second enemy ID matches B");
+        } finally {
+            Manager.ITEM_TEMPLATES.clear();
         }
     }
 

@@ -119,8 +119,38 @@ public class TreasureUnderSea implements Runnable {
         }
     }
 
+    public static final int MIN_LEVEL = 1;
+    public static final int MAX_LEVEL = 110;
+    public static final long MAX_BOSS_DAMAGE = 200_000_000L;
+    public static final long MAX_BOSS_HEALTH = 2_000_000_000L;
+
+    public static boolean isValidLevel(int level) {
+        return level >= MIN_LEVEL && level <= MAX_LEVEL;
+    }
+
+    public static int calculateBossDamage(int level) {
+        if (!isValidLevel(level)) {
+            throw new IllegalArgumentException("TreasureUnderSea level out of range: " + level);
+        }
+        return (int) Math.min(200_000L * level, MAX_BOSS_DAMAGE);
+    }
+
+    public static int calculateBossMaxHealth(int level) {
+        if (!isValidLevel(level)) {
+            throw new IllegalArgumentException("TreasureUnderSea level out of range: " + level);
+        }
+        return (int) Math.min(200_000_000L * level, MAX_BOSS_HEALTH);
+    }
+
+    public static int calculateMobStat(int level, long factor, int tempId) {
+        if (!isValidLevel(level) || factor < 0 || tempId < 0) {
+            throw new IllegalArgumentException("Invalid mob stat arguments");
+        }
+        return (int) Math.min((long) level * factor * tempId, MAX_BOSS_HEALTH);
+    }
+
     public void openBanDoKhoBau(Player plOpen, Clan clan, byte level) {
-        if (level < 1 || level > 110) {
+        if (!isValidLevel(level)) {
             Service.gI().sendThongBao(plOpen, "Cấp độ hang kho báu phải từ 1 đến 110");
             return;
         }
@@ -156,22 +186,22 @@ public class TreasureUnderSea implements Runnable {
                     Mob mob = mobs.get(i);
                     if (((i == 5 || i == 10) && zone.map.mapId == 135) || (i == 5 && zone.map.mapId == 136) || (i == 5 && zone.map.mapId == 137)) {
                         mob.lvMob = 1;
-                        mob.point.dame = (int) Math.min((long) level * 600 * mob.tempId * 10, 2_000_000_000);
-                        mob.point.maxHp = (int) Math.min((long) level * 4697* mob.tempId , 2_000_000_000);
+                        mob.point.dame = calculateMobStat(level, 6000L, mob.tempId);
+                        mob.point.maxHp = calculateMobStat(level, 4697L, mob.tempId);
                         mob.hoiSinh();
                         mob.hoiSinhMobPhoBan();
                     } else {
                         mob.lvMob = 0;
-                        mob.point.dame = (int) Math.min((long) level *  200 * mob.tempId, 2_000_000_000);
-                        mob.point.maxHp = (int) Math.min((long) level * 4697 * mob.tempId, 2_000_000_000);
+                        mob.point.dame = calculateMobStat(level, 200L, mob.tempId);
+                        mob.point.maxHp = calculateMobStat(level, 4697L, mob.tempId);
                         mob.hoiSinh();
                         mob.hoiSinhMobPhoBan();
                     }
                 }
             } else {
                 for (Mob mob : zone.mobs) {
-                    mob.point.dame = (int) Math.min((long) level * 31 * 50 * mob.tempId, 2_000_000_000);
-                    mob.point.maxHp = (int) Math.min((long) level * 3107 * 50 * mob.tempId, 2_000_000_000);
+                    mob.point.dame = calculateMobStat(level, 31L * 50L, mob.tempId);
+                    mob.point.maxHp = calculateMobStat(level, 3107L * 50L, mob.tempId);
                     mob.hoiSinh();
                     mob.hoiSinhMobPhoBan();
                 }
@@ -179,10 +209,8 @@ public class TreasureUnderSea implements Runnable {
 
             if (zone.map.mapId == 137) {
                 try {
-                    long bossDamage = 200_000L * level;
-                    long bossMaxHealth = 200_000_000L * level;
-                    int cappedBossDamage = (int) Math.min(bossDamage, 200_000_000L);
-                    int cappedBossMaxHealth = (int) Math.min(bossMaxHealth, 2_000_000_000L);
+                    int cappedBossDamage = calculateBossDamage(level);
+                    int cappedBossMaxHealth = calculateBossMaxHealth(level);
                     boss = new TrungUyXanhLo(
                             zone,
                             level,

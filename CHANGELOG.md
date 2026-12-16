@@ -4,6 +4,11 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · QA-02 · Kiểm thử `P1-08`, `P2-02`, `P2-05`, `P2-06`, `P2-10` và sửa điều ước vàng 2–3 sao · Done
+- Bổ sung 5 ca test tự động trong [TestSuite.java](test/TestSuite.java): `testBossPrepareBomAndMobDeathOnce` (`P1-08`), `testShenronWishFlowAndRewards` (`P2-02`), `testTournamentRealTimeAndRewards` (`P2-05`), `testTreasureUnderSeaBossStats` (`P2-06`), `testItemBodyToBoxAndEnemyList` (`P2-10`); tách test seam cho [Boss.java](src/boss/Boss.java), [SummonDragon.java](src/services/shenron/SummonDragon.java), [WorldMartialArtsTournament.java](src/matches/The23rdMartialArtCongress/WorldMartialArtsTournament.java) và [TreasureUnderSea.java](src/dungeon/TreasureUnderSea.java).
+- Vá lỗi thực tế phát hiện khi rà mã `P2-02` tại [SummonDragon.java](src/services/shenron/SummonDragon.java): điều ước vàng `SHENRON_2` / `SHENRON_3` không còn so sánh mốc cũ `1.8B`/`1.98B` để nhảy vọt lên `Inventory.LIMIT_GOLD` (200 tỷ), đổi sang dùng `inventory.addGold(200_000_000L)` / `addGold(20_000_000L)`, đồng thời đặt `setDaemon(true)` cho watcher thread Rồng Thần.
+- Kiểm tra: `test/run-tests.ps1` đạt `PASS: 1374 assertions` (`SKIP: symlink traversal check unavailable on this Windows account`), `build.bat` đóng gói `dist\NgocRongOnline.jar` (`1498349` byte); còn giữ mở tích hợp server/client và quy tắc tiêu ngọc rồng `P2-02` trong [KE_HOACH_FIX_P0_P1_P2.md](KE_HOACH_FIX_P0_P1_P2.md); xem [plan QA-02](docs/plans/QA-02-kiem-thu-dot-15-12.md).
+
 ### 16/12/2026 · ADM-01, ADM-02, ADM-03, P2-12 · Nghiệm thu sau test client · Done
 - Sau khi chạy `dist\NgocRongOnline.jar` (`1497487` byte) qua `run.bat` và test trực tiếp trên client, người dùng xác nhận đạt toàn bộ nhóm `ADM-01`, `ADM-02`, `ADM-03` và `P2-12`.
 - Đánh dấu **Done** và cập nhật checkbox `[x]` trong [plan ADM-01](docs/plans/ADM-01-menu-chon-de-tu-admin.md), [plan ADM-02](docs/plans/ADM-02-cap-de-tu-trung-user.md), [plan ADM-03](docs/plans/ADM-03-bang-dieu-khien-server-java.md), [plan P2-12](docs/plans/P2-12-icon-hieu-ung-map.md) và mục `P2-12` trong [KE_HOACH_FIX_P0_P1_P2.md](KE_HOACH_FIX_P0_P1_P2.md) (giữ nguyên ghi chú giới hạn thiếu file gốc trong kho `data/` đối với `P2-12` và tách phần tắt server lưu DB sang `P1-10`).

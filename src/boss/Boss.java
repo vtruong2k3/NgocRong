@@ -395,17 +395,22 @@ public class Boss extends Player implements IBoss {
     }
 
     private synchronized void updatePrepareBom() {
+        stepPrepareBom(System.currentTimeMillis());
+    }
+
+    /** Advances pending boss self-destruct state against the supplied clock; returns true when exploded. */
+    public synchronized boolean stepPrepareBom(long nowMillis) {
         if (!prepareBom) {
-            return;
+            return false;
         }
         Zone blastZone = this.prepareBomZone;
         if (blastZone == null || this.zone != blastZone || this.bossStatus == BossStatus.LEAVE_MAP
                 || this.bossStatus == BossStatus.RESPAWN || this.bossStatus == BossStatus.REST) {
             clearPrepareBom();
-            return;
+            return false;
         }
-        if (System.currentTimeMillis() - this.prepareBomStartedAt < 2500) {
-            return;
+        if (nowMillis - this.prepareBomStartedAt < 2500L) {
+            return false;
         }
 
         Player attacker = this.prepareBomAttacker;
@@ -427,6 +432,7 @@ public class Boss extends Player implements IBoss {
                 }
             }
         }
+        return true;
     }
 
     private void clearPrepareBom() {

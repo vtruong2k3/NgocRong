@@ -91,34 +91,70 @@ public class SummonDragon {
     private byte select;
 
     private SummonDragon() {
-        this.pl_dragonStar = new HashMap<>();
-        this.update = new Thread(() -> {
-            while (active && !Maintenance.isRunning) {
-                try {
-                    if (isShenronAppear) {
-                        if (isPlayerDisconnect) {
-                            List<Player> players = mapShenronAppear.getPlayers();
-                            for (Player plMap : players) {
-                                if (plMap.isPl() && plMap.id == playerSummonShenronId) {
-                                    playerSummonShenron = plMap;
-                                    reSummonShenron();
-                                    isPlayerDisconnect = false;
-                                    break;
-                                }
-                            }
+        this(true);
+    }
 
+    private SummonDragon(boolean startWatcher) {
+        this.pl_dragonStar = new HashMap<>();
+        if (startWatcher) {
+            this.update = new Thread(() -> {
+                while (active && !Maintenance.isRunning) {
+                    try {
+                        if (isShenronAppear) {
+                            if (isPlayerDisconnect) {
+                                List<Player> players = mapShenronAppear.getPlayers();
+                                for (Player plMap : players) {
+                                    if (plMap.isPl() && plMap.id == playerSummonShenronId) {
+                                        playerSummonShenron = plMap;
+                                        reSummonShenron();
+                                        isPlayerDisconnect = false;
+                                        break;
+                                    }
+                                }
+
+                            }
+                            if (Util.canDoWithTime(lastTimeShenronWait, timeShenronWait)) {
+                                shenronLeave(playerSummonShenron, TIME_UP);
+                            }
                         }
-                        if (Util.canDoWithTime(lastTimeShenronWait, timeShenronWait)) {
-                            shenronLeave(playerSummonShenron, TIME_UP);
-                        }
+                        Thread.sleep(1000);
+                    } catch (Exception e) {
+                        Logger.logException(SummonDragon.class, e);
                     }
-                    Thread.sleep(1000);
-                } catch (Exception e) {
-                    Logger.logException(SummonDragon.class, e);
                 }
-            }
-        });
-        this.active();
+            }, "SummonDragon-Watcher");
+            this.update.setDaemon(true);
+            this.active();
+        } else {
+            this.update = null;
+        }
+    }
+
+    /** Creates an isolated instance without background thread for deterministic unit tests. */
+    public static SummonDragon createForTest() {
+        return new SummonDragon(false);
+    }
+
+    /** Seeds an active Shenron wish session for unit testing menu paging and wish fulfillment. */
+    public synchronized void prepareActiveWishForTest(Player player, byte star, int menu) {
+        this.playerSummonShenron = player;
+        this.playerSummonShenronId = player != null ? (int) player.id : -1;
+        this.shenronStar = star;
+        this.menuShenron = menu;
+        this.select = -1;
+        this.isShenronAppear = true;
+        this.mapShenronAppear = player != null ? player.zone : null;
+        if (player != null) {
+            this.pl_dragonStar.put(player, star);
+        }
+    }
+
+    public boolean isShenronAppear() {
+        return isShenronAppear;
+    }
+
+    public int getMenuShenron() {
+        return menuShenron;
     }
 
     private void active() {
@@ -399,12 +435,8 @@ public class SummonDragon {
                     case 1: //+20 tr smtn
                        Service.gI().addSMTN(this.playerSummonShenron, (byte) 2, 20000000, false);
                         break;
-                    case 2: //2 tr vàng
-                        if (this.playerSummonShenron.inventory.gold > 1800000000) {
-                            this.playerSummonShenron.inventory.gold = Inventory.LIMIT_GOLD;
-                        } else {
-                            this.playerSummonShenron.inventory.gold += 200000000;
-                        }
+                    case 2: //200 tr vàng
+                        this.playerSummonShenron.inventory.addGold(200_000_000L);
                         PlayerService.gI().sendInfoHpMpMoney(this.playerSummonShenron);
                         break;
                 }
@@ -418,12 +450,8 @@ public class SummonDragon {
                     case 1: //+2 tr smtn
                         Service.gI().addSMTN(this.playerSummonShenron, (byte) 2, 2000000, false);
                         break;
-                    case 2: //200k vàng
-                        if (this.playerSummonShenron.inventory.gold > (2000000000 - 20000000)) {
-                            this.playerSummonShenron.inventory.gold = Inventory.LIMIT_GOLD;
-                        } else {
-                            this.playerSummonShenron.inventory.gold += 20000000;
-                        }
+                    case 2: //20 tr vàng
+                        this.playerSummonShenron.inventory.addGold(20_000_000L);
                         PlayerService.gI().sendInfoHpMpMoney(this.playerSummonShenron);
                         break;
                 }
