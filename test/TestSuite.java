@@ -2920,8 +2920,11 @@ public final class TestSuite {
             player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
             conMeo.confirmMenu(player, 3);
             check(player.pet == null, "non-admin denied in MENU_ADMIN_PET");
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+            conMeo.confirmMenu(player, 5);
+            check(player.pet == null, "non-admin cannot receive VIP pet from MENU_ADMIN_PET");
 
-            // 2. Valid admin clicking "Đệ tử" opens MENU_ADMIN_PET listing all 5 types + Close
+            // 2. Valid admin clicking "Đệ tử" opens MENU_ADMIN_PET listing all 6 types + Close
             session.isAdmin = true;
             outbound.clear();
             player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN);
@@ -2934,16 +2937,17 @@ public final class TestSuite {
                 equal((short) ConstNpc.CON_MEO, dis.readShort(), "menu owned by CON_MEO");
                 String say = dis.readUTF();
                 check(say.contains("Chọn loại đệ tử"), "menu prompt instructs admin to choose pet type");
-                equal((byte) 6, dis.readByte(), "menu displays all 5 pet types plus Close");
+                equal((byte) 7, dis.readByte(), "menu displays all 6 pet types plus Close");
                 equal("Đệ tử\nthường", dis.readUTF(), "option 0 is normal pet");
                 equal("Đệ tử\nMabư", dis.readUTF(), "option 1 is Mabu pet");
                 equal("Đệ tử\nBeerus", dis.readUTF(), "option 2 is Beerus pet");
                 equal("Đệ tử\nBlack Goku", dis.readUTF(), "option 3 is Black Goku pet");
                 equal("Black Goku\nRose", dis.readUTF(), "option 4 is Black Goku Rose pet");
-                equal("Đóng", dis.readUTF(), "option 5 closes menu");
+                equal("Vô Cực\nHắc Thần", dis.readUTF(), "option 5 is VIP pet");
+                equal("Đóng", dis.readUTF(), "option 6 closes menu");
             }
 
-            // 3. Admin selects each pet type 0..4, replacing fused previous pet safely and spawning immediately in zone
+            // 3. Admin selects each pet type 0..5, replacing fused previous pet safely and spawning immediately in zone
             map.Map testMap = new map.Map(0, "LangAru", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
                     new int[1][1], new int[0], 1, 15, new ArrayList<>());
             Zone testZone = testMap.zones.get(0);
@@ -2953,8 +2957,8 @@ public final class TestSuite {
             player.location.y = 432;
             testZone.addPlayer(player);
 
-            byte[] expectedTypes = {0, 1, 2, 3, 4};
-            short[] expectedHeads = {285, 297, 508, 1627, 1624};
+            byte[] expectedTypes = {0, 1, 2, 3, 4, Pet.TYPE_VIP};
+            short[] expectedHeads = {285, 297, 508, 1627, 1624, Pet.VIP_HEAD_PART};
             Pet previous = null;
             for (int select = 0; select < expectedTypes.length; select++) {
                 if (previous != null) {
@@ -2975,6 +2979,25 @@ public final class TestSuite {
                         "zone spawn packet -5 sent immediately on selection " + select);
                 equal(expectedHeads[select], current.getHead(), "pet head matches typePet " + expectedTypes[select]);
                 check(current.getBody() > 0 && current.getLeg() > 0, "pet body and leg valid for type " + expectedTypes[select]);
+                if (current.typePet == Pet.TYPE_VIP) {
+                    equal("$" + Pet.VIP_NAME, current.name, "admin menu creates named VIP pet");
+                    equal(Pet.VIP_BODY_PART, current.getBody(), "admin VIP pet uses custom body part");
+                    equal(Pet.VIP_LEG_PART, current.getLeg(), "admin VIP pet uses custom leg part");
+                    byte[] vipSkillIds = {Skill.DRAGON, Skill.KAMEJOKO, Skill.THAI_DUONG_HA_SAN,
+                        Skill.BIEN_KHI, Skill.KHIEN_NANG_LUONG};
+                    for (int i = 0; i < vipSkillIds.length; i++) {
+                        equal(vipSkillIds[i], current.playerSkill.skills.get(i).template.id,
+                                "admin VIP skill slot " + (i + 1) + " is fixed");
+                    }
+                    check(current.nPoint.tlHp.contains(100) && current.nPoint.tlMp.contains(100)
+                                    && current.nPoint.tlDame.contains(100),
+                            "admin VIP pet receives +100% HP, KI, and damage");
+                    equal((short) 60, current.nPoint.tlGiap, "admin VIP pet receives +60% armor");
+                    equal(60, current.nPoint.critAdd, "admin VIP pet receives +60 critical chance");
+                    equal((byte) 10, current.nPoint.speed, "admin VIP pet receives +25% speed");
+                    equal((short) 30, current.nPoint.getTileHutHp(false), "admin VIP pet receives 30% HP steal");
+                    equal((short) 20, current.nPoint.getTiLeHutMp(), "admin VIP pet receives 20% KI steal");
+                }
                 if (previous != null) {
                     check(previous.master == null && previous.beforeDispose && previous.nPoint == null,
                             "previous pet disposed cleanly");
@@ -2983,10 +3006,10 @@ public final class TestSuite {
                 previous = current;
             }
 
-            // 4. Selecting Close (5) or out-of-range index leaves existing pet intact
+            // 4. Selecting Close (6) or out-of-range index leaves existing pet intact
             Pet keepPet = player.pet;
             player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
-            conMeo.confirmMenu(player, 5);
+            conMeo.confirmMenu(player, 6);
             check(player.pet == keepPet && !keepPet.beforeDispose && keepPet.nPoint != null,
                     "Close option leaves current pet untouched");
 
@@ -3073,6 +3096,10 @@ public final class TestSuite {
             admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
             conMeo.confirmMenu(admin, 3);
             check(target.pet == null, "non-admin denied in MENU_ADMIN_TARGET_PET");
+            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
+            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
+            conMeo.confirmMenu(admin, 5);
+            check(target.pet == null, "non-admin cannot grant VIP pet to target");
 
             // 2. Valid admin searches user via Input.FIND_PLAYER and clicks "Cấp đệ tử" (select=5)
             adminSession.isAdmin = true;
@@ -3104,12 +3131,13 @@ public final class TestSuite {
             try (DataInputStream dis = targetMenuMsg.reader()) {
                 dis.readShort();
                 check(dis.readUTF().contains(target.name), "target menu shows target player name");
-                equal((byte) 7, dis.readByte(), "target menu has 5 pet types + egg + Close");
+                equal((byte) 8, dis.readByte(), "target menu has 6 pet types + egg + Close");
                 for (int i = 0; i < 5; i++) {
                     dis.readUTF();
                 }
-                equal("Phát Trứng\nMabư", dis.readUTF(), "option 5 is Mabu Egg grant");
-                equal("Đóng", dis.readUTF(), "option 6 closes target menu");
+                equal("Vô Cực\nHắc Thần", dis.readUTF(), "option 5 is VIP pet");
+                equal("Phát Trứng\nMabư", dis.readUTF(), "option 6 is Mabu Egg grant");
+                equal("Đóng", dis.readUTF(), "option 7 closes target menu");
             }
 
             // 3. Direct SubMenuService.BUFF_PET entry opens same MENU_ADMIN_TARGET_PET
@@ -3118,7 +3146,31 @@ public final class TestSuite {
             equal(ConstNpc.MENU_ADMIN_TARGET_PET, admin.idMark.getIndexMenu(),
                     "SubMenuService.BUFF_PET opens MENU_ADMIN_TARGET_PET");
 
+            // Grant VIP pet (select=5) to target; type 5 must not collide with Mabu Egg.
+            conMeo.confirmMenu(admin, 5);
+            check(target.pet != null && target.pet.typePet == Pet.TYPE_VIP,
+                    "admin grants VIP pet to target using menu option 5");
+            equal("$" + Pet.VIP_NAME, target.pet.name, "target receives VIP display name");
+            equal(Pet.VIP_HEAD_PART, target.pet.getHead(), "target VIP pet uses custom head part");
+            equal(Pet.VIP_BODY_PART, target.pet.getBody(), "target VIP pet uses custom body part");
+            equal(Pet.VIP_LEG_PART, target.pet.getLeg(), "target VIP pet uses custom leg part");
+            check(target.pet.nPoint.tlHp.contains(100) && target.pet.nPoint.tlMp.contains(100)
+                            && target.pet.nPoint.tlDame.contains(100),
+                    "target VIP pet receives +100% HP, KI, and damage");
+            equal((short) 60, target.pet.nPoint.tlGiap, "target VIP pet receives +60% armor");
+            equal(60, target.pet.nPoint.critAdd, "target VIP pet receives +60 critical chance");
+            equal((short) 30, target.pet.nPoint.getTileHutHp(false), "target VIP pet receives 30% HP steal");
+            equal((short) 20, target.pet.nPoint.getTiLeHutMp(), "target VIP pet receives 20% KI steal");
+            byte[] targetVipSkills = {Skill.DRAGON, Skill.KAMEJOKO, Skill.THAI_DUONG_HA_SAN,
+                Skill.BIEN_KHI, Skill.KHIEN_NANG_LUONG};
+            for (int i = 0; i < targetVipSkills.length; i++) {
+                equal(targetVipSkills[i], target.pet.playerSkill.skills.get(i).template.id,
+                        "target VIP skill slot " + (i + 1) + " is fixed");
+            }
+
             // Grant Beerus pet (select=2) to target
+            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
+            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
             conMeo.confirmMenu(admin, 2);
             check(target.pet != null && target.pet.typePet == 2, "admin grants Beerus pet to target");
             equal(ConstPlayer.XAYDA, target.pet.gender, "granted pet matches target gender");
@@ -3126,19 +3178,19 @@ public final class TestSuite {
             // One-shot clear prevents duplicate action when menu already consumed
             NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
             admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
-            conMeo.confirmMenu(admin, 6); // Close
+            conMeo.confirmMenu(admin, 7); // Close
             equal((byte) 2, target.pet.typePet, "Close leaves target pet unchanged");
 
             // 4. Grant Mabu Egg (568) fails gracefully when bag full (0 empty slots), succeeds with 1 empty slot
             NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
             admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
-            conMeo.confirmMenu(admin, 5);
+            conMeo.confirmMenu(admin, 6);
             equal(null, UseItem.gI().finditem(target, 568), "full bag rejects egg grant cleanly");
 
             giveEmptyBagSlots(target, 2);
             NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
             admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
-            conMeo.confirmMenu(admin, 5);
+            conMeo.confirmMenu(admin, 6);
             Item eggInBag = UseItem.gI().finditem(target, 568);
             check(eggInBag != null && eggInBag.quantity == 1, "target receives 1 Mabu Egg (568)");
 

@@ -4,6 +4,12 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · DETU-01 · Thêm đệ VIP vào menu admin · Chờ xác nhận client
+
+- Rà toàn bộ cấu hình đệ Vô Cực Hắc Thần: type 5, tên/part, 5 kỹ năng, chỉ số combat, AI Khiên, bonus hợp thể, thưởng TN/SM và lưu/nạp qua PlayerDAO/NTTSqlFetcher. Backend đã đủ; thiếu lựa chọn pet type 5 trong hai menu admin.
+- Bổ sung Vô Cực Hắc Thần ở index 5 trong menu admin tự cấp và menu cấp cho người chơi. Menu cấp mục tiêu giữ Trứng Mabư ở index 6, Đóng ở index 7; menu tự cấp Đóng ở index 6. Thêm test chặn user thường và kiểm tra đầy đủ pet khi admin cấp.
+- powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1: PASS 3984 assertions; symlink traversal bị bỏ qua trên Windows, các cảnh báo javac và lỗi JDBC/persistence là ca mô phỏng trong suite. build.bat: thành công, Java 17. Chưa restart server/client để thử render thực tế. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
 ### 16/12/2026 · DETU-01 · Buộc client V231 tải lại part · Chờ xác nhận client
 
 - Xác nhận client Vũ Đăng V231 ở Downloads có cache `Data Game\NR_part`; SHA-256 của cache trùng file `data/update_data/part` cũ trên server, dù DB part đã đổi. Luồng server gửi version qua `DataGame.sendVersionGame`, dữ liệu part khi client gọi `-87`, và PNG icon theo ID khi gọi `-67`.

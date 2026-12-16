@@ -506,9 +506,9 @@ public class NpcFactory {
                             Service.gI().sendThongBao(player, "Không tìm thấy người chơi mục tiêu");
                             break;
                         }
-                        if (select >= 0 && select <= 4) {
+                        if (select >= 0 && select <= 5) {
                             PetService.gI().grantPetToTargetForAdmin(player, target, (byte) select);
-                        } else if (select == 5) {
+                        } else if (select == 6) {
                             PetService.gI().grantMabuEggToTargetForAdmin(player, target);
                         }
                     }
@@ -632,7 +632,8 @@ public class NpcFactory {
                                                 + PetService.getPetTypeDisplayName(player.pet.typePet) + ")";
                                 NpcService.gI().createMenuConMeo(player, ConstNpc.MENU_ADMIN_PET, -1,
                                         "|0|Chọn loại đệ tử muốn nhận\n" + petSummary,
-                                        "Đệ tử\nthường", "Đệ tử\nMabư", "Đệ tử\nBeerus", "Đệ tử\nBlack Goku", "Black Goku\nRose", "Đóng");
+                                        "Đệ tử\nthường", "Đệ tử\nMabư", "Đệ tử\nBeerus", "Đệ tử\nBlack Goku",
+                                        "Black Goku\nRose", "Vô Cực\nHắc Thần", "Đóng");
                             }
                             case 2 -> {
                                 if (player.isAdmin()) {
@@ -651,7 +652,7 @@ public class NpcFactory {
                             Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                             break;
                         }
-                        if (select >= 0 && select <= 4) {
+                        if (select >= 0 && select <= 5) {
                             PetService.gI().grantPetForAdmin(player, (byte) select);
                         }
                     }
@@ -896,7 +897,8 @@ public class NpcFactory {
                 "|0|Cấp đệ tử / trứng cho " + target.name + "\n" + petSummary + " | " + eggSummary,
                 new String[]{
                     "Đệ tử\nthường", "Đệ tử\nMabư", "Đệ tử\nBeerus",
-                    "Đệ tử\nBlack Goku", "Black Goku\nRose", "Phát Trứng\nMabư", "Đóng"
+                    "Đệ tử\nBlack Goku", "Black Goku\nRose", "Vô Cực\nHắc Thần",
+                    "Phát Trứng\nMabư", "Đóng"
                 },
                 target);
     }
