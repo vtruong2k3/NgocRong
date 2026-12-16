@@ -1,6 +1,6 @@
 # ADM-02 · Menu admin cấp đệ tử / trứng cho user và nở trứng khi chưa có đệ
 
-Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
+Ngày lập 16/12/2026 · Trạng thái **Done**
 
 ## Mục tiêu và hiện trạng
 
@@ -46,16 +46,17 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
 | Cấp 5 loại đệ & Trứng Mabư cho user | Admin tìm/chọn user `target` qua `MENU_FIND_PLAYER` (`case 5`) và `SubMenuService.BUFF_PET`; chọn `0..4`, `5` (túi còn chỗ & túi đầy), `6` (Đóng) | `target` nhận đúng loại đệ `0..4`, `target` nhận `1` trứng `568` khi túi còn chỗ, từ chối an toàn khi túi đầy, nút `Đóng` giữ nguyên trạng thái | `testAdminTargetPetAndEggHatching`: tìm qua `Input.FIND_PLAYER`, xác nhận 6/7 nút menu, cấp Beerus (`typePet=2`), từ chối khi 0 ô trống, cấp 1 trứng `568` khi có chỗ, nút `Đóng` giữ nguyên | Đạt unit |
 | Nở Quả Trứng (`MabuEgg`) khi `pet == null` và `pet != null` | Cho user `pet == null` dùng item `568` -> gọi `mabuEgg.openEgg(gender, 0L)`; sau đó thử lại khi đã có `pet` khác | `mabuEgg == null`, `item 568` bị trừ `1`, `player.pet` thành Mabư (`typePet = 1`) đúng giới tính, đệ cũ bị `dispose` | `testAdminTargetPetAndEggHatching`: `UseItem.doItem` với `568` tạo `MabuEgg`, `openEgg(ConstPlayer.NAMEC, 0L)` nở thành Mabư (`typePet=1`, Namếc) khi `pet == null`; `QuaTrung.openBaseMenu` không lỗi khi `mabuEgg == null` | Đạt unit |
 | Dùng Đệ Black Goku (`1774`) khi `pet == null` và `pet != null` | Cho user `pet == null` dùng item `1774` qua `UseItem.doUseItem`; thử lại khi có đệ khác | `player.pet` thành Black Goku (`typePet = 3`), trừ đúng `1` item `1774`, đệ cũ được dọn sạch | `testAdminTargetPetAndEggHatching`: `UseItem.doItem` với `1774` tạo `typePet=3` khi `pet == null` và thay thế + `dispose` đệ cũ khi đã có đệ | Đạt unit |
-| Kiểm thử trên client thật | Build JAR, chạy `run.bat`, dùng `menu -> Tìm kiếm người chơi -> Cấp đệ tử` và thử ấp/nở `568` / dùng `1774` trên acc user chưa có đệ | Menu hiển thị đủ, user nhận được đệ/trứng và trứng nở ra đệ Mabư bình thường | Chưa chạy trên client thật vì server cũ đang giữ cổng `14445` | Chưa chạy |
+| Kiểm thử trên client thật | Build JAR, chạy `run.bat`, dùng `menu -> Tìm kiếm người chơi -> Cấp đệ tử` và thử ấp/nở `568` / dùng `1774` trên acc user chưa có đệ | Menu hiển thị đủ, user nhận được đệ/trứng và trứng nở ra đệ Mabư bình thường | Đã build `dist\NgocRongOnline.jar` (`1497487` byte), người dùng chạy server mới và xác nhận test client đạt (`tôi test client oke hết rồi`) | Đạt (client) |
 
 ## Nhật ký từng lượt
 
 | Ngày | Thay đổi và lý do | Môi trường, lệnh, kết quả và lỗi đã sửa | Trạng thái và bước tiếp |
 |---|---|---|---|
 | 16/12/2026 | Đọc `Input`, `SubMenuService`, `NpcFactory`, `PetService`, `MabuEgg`, `QuaTrung`, `UseItem`, `OngGohan`, `InventoryService`; chốt phạm vi cùng người dùng (`A1`: chỉ qua menu Admin cho mục tiêu; `A2`: sửa `Quả Trứng` `568` và `1774` nở được cả khi chưa có đệ); lập kế hoạch `ADM-02`; thêm `MENU_ADMIN_TARGET_PET = 535`, `grantPetToTargetForAdmin`/`grantMabuEggToTargetForAdmin`, nút `Cấp đệ tử` ở `MENU_FIND_PLAYER` và `SubMenuService.BUFF_PET`, sửa `MabuEgg`/`QuaTrung`/`UseItem`, thêm `testAdminTargetPetAndEggHatching`. | Windows, JDK `--release 17`: `test\run-tests.ps1` đạt **`PASS: 1245 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`; log SQL rollback giả lập dự kiến ở `P0-13`, `P2-04`). `build.bat` trong `build\adm-02-package-qa` tạo sạch `NgocRongOnline.jar` (`1.484.289` byte). | **Chờ client tích hợp**: người dùng cần tắt server cũ (`14445`), chạy `build.bat` rồi `run.bat` để test trực tiếp menu `Tìm kiếm người chơi -> Cấp đệ tử` và nở trứng/dùng `1774` trên client. |
+| 16/12/2026 | Nghiệm thu sau kiểm thử client: người dùng xác nhận chạy client đạt toàn bộ; `test\run-tests.ps1` trên bản mới nhất đạt `1296 assertions`, `dist\NgocRongOnline.jar` (`1497487` byte), rà diff sạch. | `run-tests.ps1`: `PASS: 1296 assertions` (`SKIP` symlink Windows); `build.bat`: `1497487` byte; người dùng xác nhận test client OK. | **Done**. |
 
 ## Trước khi đánh dấu Done
 
-- [ ] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (gồm kiểm thử trên client thật).
-- [ ] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
-- [ ] Đã cập nhật [changelog](../../CHANGELOG.md) và tài liệu liên quan.
+- [x] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (gồm kiểm thử trên client thật).
+- [x] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
+- [x] Đã cập nhật [changelog](../../CHANGELOG.md) và tài liệu liên quan.

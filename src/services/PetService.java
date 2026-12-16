@@ -374,6 +374,7 @@ public class PetService {
         for (int i = 0; i < 6; i++) {
             pet.playerSkill.skills.add(SkillUtil.createEmptySkill());
         }
+        pet.nPoint.calPoint();
         pet.nPoint.setFullHpMp();
         player.pet = pet;
     }

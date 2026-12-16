@@ -33,8 +33,6 @@ import managers.SuperRankManager;
 import interfaces.ISessionAcceptHandler;
 import boss.BossManager.BrolyManager;
 import boss.BossManager.FinalBossManager;
-import javax.swing.JFrame;
-import javax.swing.JPanel;
 import player.Service.ClanService;
 
 public class ServerManager {
@@ -94,6 +92,7 @@ public class ServerManager {
     PhoBan.add(SnakeWayManager.gI());
     PhoBan.add(GasDestroyManager.gI());
     PhoBan.forEach(PhoBantarget -> new Thread(PhoBantarget, "Update PB").start());
+    ServerControlFrame.launchIfDesktopSupported();
     }
 
     public void activeServerSocket() {
@@ -167,6 +166,7 @@ public class ServerManager {
         }
         Client.gI().close();
         Logger.success("SUCCESSFULLY MAINTENANCE!\n");
+        ServerControlFrame.disposeIfOpen();
         System.exit(0);
     }
 }

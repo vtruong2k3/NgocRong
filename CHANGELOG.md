@@ -4,6 +4,22 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · ADM-01, ADM-02, ADM-03, P2-12 · Nghiệm thu sau test client · Done
+- Sau khi chạy `dist\NgocRongOnline.jar` (`1497487` byte) qua `run.bat` và test trực tiếp trên client, người dùng xác nhận đạt toàn bộ nhóm `ADM-01`, `ADM-02`, `ADM-03` và `P2-12`.
+- Đánh dấu **Done** và cập nhật checkbox `[x]` trong [plan ADM-01](docs/plans/ADM-01-menu-chon-de-tu-admin.md), [plan ADM-02](docs/plans/ADM-02-cap-de-tu-trung-user.md), [plan ADM-03](docs/plans/ADM-03-bang-dieu-khien-server-java.md), [plan P2-12](docs/plans/P2-12-icon-hieu-ung-map.md) và mục `P2-12` trong [KE_HOACH_FIX_P0_P1_P2.md](KE_HOACH_FIX_P0_P1_P2.md) (giữ nguyên ghi chú giới hạn thiếu file gốc trong kho `data/` đối với `P2-12` và tách phần tắt server lưu DB sang `P1-10`).
+- Kiểm tra trên bản cuối trước commit: `test/run-tests.ps1` đạt `PASS: 1296 assertions` (`SKIP: symlink traversal check unavailable on this Windows account`), `build.bat` đóng gói `dist\NgocRongOnline.jar` (`1497487` byte).
+
+### 16/12/2026 · ADM-03 · Tạo bảng điều khiển server bằng Java Swing · Chờ kiểm thử trực tiếp
+- Đã tạo [ServerAdminControl](src/server/ServerAdminControl.java), giao diện Swing [ServerControlFrame](src/server/ServerControlFrame.java), gắn vào [ServerManager](src/server/ServerManager.java), chuyển `Manager.RATE_EXP_SERVER` sang `volatile` trong [Manager.java](src/server/Manager.java), bổ sung `getRemainingSeconds()` trong [Maintenance.java](src/server/Maintenance.java) và thêm ca kiểm thử `testServerAdminControlPanel` trong [TestSuite.java](test/TestSuite.java).
+- Tính năng: gửi thông báo toàn server (popup/chữ chạy, tối đa `500` ký tự), chỉnh hệ số EXP toàn server (`1..100`, preset nhanh `x1/x2/x5/x10/x20/x50`, tùy chọn báo toàn server), kích hoạt bảo trì đếm ngược (`1..86400` giây) hoặc bảo trì ngay, làm mới trạng thái mỗi 1 giây; bỏ qua UI khi `GraphicsEnvironment.isHeadless()` và đóng nút `X` chỉ ẩn cửa sổ để tránh tắt ngang server.
+- Kiểm tra: `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` đạt `PASS: 1296 assertions` (`SKIP: symlink traversal check unavailable on this Windows account`); `build.bat` đóng gói `dist\NgocRongOnline.jar` (`1497487` byte).
+- Việc còn lại: chạy `run.bat` trên desktop và đăng nhập client để xác nhận trực tiếp giao diện Swing, thông báo, EXP thực tế và luồng bảo trì trước khi đánh dấu Done; xem [kế hoạch ADM-03](docs/plans/ADM-03-bang-dieu-khien-server-java.md).
+
+### 16/12/2026 · ADM-01 · Sửa đệ tử mới nhận bị chậm xuất hiện do thiếu `calPoint()` · Chờ client tích hợp
+
+- Gọi `pet.nPoint.calPoint()` trước `pet.nPoint.setFullHpMp()` trong `PetService.createNewPet` (`PetService.java`) để đệ tử mới có ngay `hpMax > 0`, `hp > 0` (`!isDie()`) và `joinMapMaster()` đưa đệ tử vào khu đồng bộ ngay khi nhận thay vì bị trễ chờ chu kỳ sau.
+- Mở rộng `testAdminPetSelectionMenu` (`TestSuite.java`) kiểm tra `!isDie()`, `hp > 0`, `hpMax > 0`, đệ vào `Zone` của sư phụ và gửi gói `-5` đồng bộ cho cả 5 loại `0..4`. `test/run-tests.ps1` đạt **`PASS: 1260 assertions`** (bỏ qua ca symlink Windows của `P0-04`), `build.bat` đóng gói sạch trong `build\adm-01-fix-qa` (`NgocRongOnline.jar` 1.484.307 byte). Còn chờ rebuild JAR, khởi động lại server và kiểm thử trên client. Xem [plan ADM-01](docs/plans/ADM-01-menu-chon-de-tu-admin.md).
+
 ### 16/12/2026 · ADM-02 · Menu admin cấp đệ tử/trứng cho user và nở trứng khi chưa có đệ · Chờ client tích hợp
 
 - Thêm `ConstNpc.MENU_ADMIN_TARGET_PET = 535` (`ConstNpc.java`), bổ sung nút `"Cấp đệ tử"` vào `MENU_FIND_PLAYER` (`Input.java`, `NpcFactory.java`) và chuyển hướng `SubMenuService.BUFF_PET` sang helper chung `NpcFactory.openAdminTargetPetMenu` để admin cấp đủ 5 loại đệ tử (`grantPetToTargetForAdmin`) hoặc phát `1` `Quả Trứng` Mabư (`568`, `grantMabuEggToTargetForAdmin`, kiểm tra ô trống túi) cho user mục tiêu.

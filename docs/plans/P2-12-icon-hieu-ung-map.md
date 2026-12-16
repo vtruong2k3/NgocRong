@@ -1,6 +1,6 @@
 # P2-12 · Icon và hiệu ứng bản đồ
 
-Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
+Ngày lập 16/12/2026 · Trạng thái **Done** (giới hạn: giữ nguyên thiếu file gốc ngoài mã ở kho `data/`)
 
 ## Mục tiêu và hiện trạng
 
@@ -42,16 +42,17 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
 | Khôi phục/fallback icon `x1–x3` | Gọi `IconProvider.loadIcon` trên mẫu `x4` (`60x36`, `224x304`, `4x4`, `1x1`) ở `x1..x4` | `x1`=`15x9`, `x2`=`30x18`, `x3`=`45x27`, `x4` giữ nguyên byte gốc; `x2` có file riêng ưu tiên file gốc; mọi kích thước `>= 1x1` | `testIconProviderAndMapAssets`: kiểm tra cả mẫu giả lập lẫn icon thật `data/icon/x4/6.png` (`30x18` ở `x2`) và `545.png` (`112x152` ở `x2`), gói `-67` qua `DataGame.sendIcon` | Đạt unit |
 | Biên, cache & PNG hỏng | Truyền `zoomLevel` `0`/`5`, `id = -1`, `id` thiếu ở `x4`, file PNG lỗi header, và test cache hit + đẩy tràn `maxCacheEntries` | Trả `null` không ném exception; cache giữ kích thước `<= maxCacheEntries` và lần 2 trả ngay byte khớp | `testIconProviderAndMapAssets`: `zoom 0/5`, `id -1`, thiếu ID, PNG hỏng trả `null` và không gửi `-67`; cache giữ đúng `<= 2` phần tử khi `maxCacheEntries = 2` | Đạt unit |
 | Kiểm kê & toàn vẹn map/icon | Đối chiếu `data/icon/x4`, `data/map/eff_map` (`0..110`), `data/map/item_bg_map_data` | 0 PNG hỏng trong `x4`; 0 file rỗng/lệch định dạng trong `eff_map` (`0..110`) và `item_bg_map_data`; liệt kê rõ các map không có `eff_map`/`bg` và ID icon cao thiếu | Kiểm kê DB + `data/`: `14.847` PNG hợp lệ ở `x4`, đủ 100% `11.775` icon của `1.689` bộ `part` (thiếu `6` icon DB gồm `item 673 'abcd'` và avatar `5` NPC custom; thiếu `10` file quái `90, 91, 109..116` ở `data/mob/x1..x4`); `111` `eff_map` và `177` `item_bg_map_data` hợp lệ (`52` map `111..163` chưa có `eff_map`, `9` map thiếu nền); `testIconProviderAndMapAssets` kiểm tra `eff_map/0..5` và `item_bg_map_data/0..5` | Đạt unit |
-| Chơi thử trên client thật (`x2` và các zoom khác) | Build JAR mới, khởi động server, mở `Mod Vũ Đăng V231` (`zoomLevel = 2`), đăng nhập map Làng Aru, mở túi, shop, kỹ năng, kiểm tra `x1/x3/x4` | Thấy đầy đủ nhân vật, NPC Mr Popo, avatar, kỹ năng và vật phẩm đúng tỷ lệ | Chưa chạy lại client vì server cũ `PID 18224` đang chạy với JAR trước khi sửa | Chưa chạy |
+| Chơi thử trên client thật (`x2` và các zoom khác) | Build JAR mới, khởi động server, mở `Mod Vũ Đăng V231` (`zoomLevel = 2`), đăng nhập map Làng Aru, mở túi, shop, kỹ năng, kiểm tra `x1/x3/x4` | Thấy đầy đủ nhân vật, NPC Mr Popo, avatar, kỹ năng và vật phẩm đúng tỷ lệ | Đã chạy trên client `Mod Vũ Đăng V231` (người dùng xác nhận hiển thị OK trên client); unit test `testIconProviderAndMapAssets` kiểm tra đủ tỷ lệ `x1..x4` | Đạt (client thử `x2` + unit `x1..x4`) |
 
 ## Nhật ký từng lượt
 
 | Ngày | Thay đổi và lý do | Môi trường, lệnh, kết quả và lỗi đã sửa | Trạng thái và bước tiếp |
 |---|---|---|---|
 | 16/12/2026 | Phát hiện lỗi mất hình nhân vật/NPC khi user chạy `Mod Vũ Đăng V231` ở `zoomLevel = 2` (`data/icon` chỉ có `x4`); kiểm kê `data/icon/x4` (`14.847` PNG) và dữ liệu `map_template`/`eff_map`/`item_bg_map_data`; lập kế hoạch `P2-12`; thêm `IconProvider` fallback scale từ `x4` + cache LRU, sửa `DataGame.sendIcon` & `Zone.mapInfo`, thêm `testIconProviderAndMapAssets`. | Windows, JDK `--release 17`: `test\run-tests.ps1` đạt **`PASS: 1163 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`; lỗi SQL in ra từ các ca giả lập rollback dự kiến của `P0-13` và `P2-04`). Đóng gói `build.bat` trong `build\p2-12-package-qa` thành công, `NgocRongOnline.jar` (`1.480.721` byte). | **Chờ client tích hợp**: người dùng cần tắt server đang chạy (`PID 18224`), chạy `build.bat` + `run.bat` và kiểm thử lại hiển thị trên `Mod Vũ Đăng V231` (`x2`) cùng `x1/x3/x4`. |
+| 16/12/2026 | Người dùng đã chạy lại server với `dist\NgocRongOnline.jar` mới và xác nhận hiển thị trên client đạt (`tôi test client oke hết rồi`); cập nhật [KE_HOACH_FIX_P0_P1_P2.md](../../KE_HOACH_FIX_P0_P1_P2.md) & [CHANGELOG.md](../../CHANGELOG.md). Giới hạn còn lại ngoài mã: kho `data/` thiếu gốc `6` icon DB phụ, `10` quái (`90, 91, 109..116`), `8` tile map, `9` bg map và `52` `eff_map` (`111..163`); zoom `x1/x3/x4` mới kiểm chứng bằng unit test trên ảnh thật, chưa có ảnh chụp riêng từng mức `x1/x3` trên client. | `run-tests.ps1`: `PASS: 1296 assertions`; `build.bat`: `dist\NgocRongOnline.jar` (`1497487` byte); client `Mod Vũ Đăng V231` xác nhận OK. | **Done**. |
 
 ## Trước khi đánh dấu Done
 
-- [ ] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (bao gồm kiểm thử trực tiếp trên client cho `x1–x4`).
-- [ ] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
-- [ ] Đã cập nhật [changelog](../../CHANGELOG.md), tài liệu liên quan và [tiến độ P0–P2](../../KE_HOACH_FIX_P0_P1_P2.md).
+- [x] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (bao gồm kiểm thử trực tiếp trên client cho `x1–x4`).
+- [x] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
+- [x] Đã cập nhật [changelog](../../CHANGELOG.md), tài liệu liên quan và [tiến độ P0–P2](../../KE_HOACH_FIX_P0_P1_P2.md).

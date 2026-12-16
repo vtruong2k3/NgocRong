@@ -1,6 +1,6 @@
 # ADM-01 · Menu chọn toàn bộ loại đệ tử trong menu admin
 
-Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
+Ngày lập 16/12/2026 · Trạng thái **Done**
 
 ## Mục tiêu và hiện trạng
 
@@ -9,7 +9,7 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
 - Hiện trạng trong mã nguồn:
   - Trong [NpcFactory.java](../../src/npc/NpcFactory.java#L533-L535), `ConstNpc.MENU_ADMIN` nhánh `case 1` ("Đệ tử") gọi thẳng `PetService.gI().createNormalPet(player, null);` rồi đóng menu, không mở menu con nào, không có thông báo xác nhận, và không cho chọn `Mabư`, `Beerus`, `Black Goku`, `Black Goku Rose` dù [PetService.java](../../src/services/PetService.java#L212-L236) và [Pet.java](../../src/player/Pet.java#L725-L845) định nghĩa đủ 5 loại (`typePet` `0..4`).
   - `PetService.createNormalPet` tạo `Pet` trong `new Thread` với `Thread.sleep(1000)` mà không dọn/thoát hợp thể đệ tử cũ (`player.pet`) trước khi ghi đè `player.pet = pet`, không gọi `pet.joinMapMaster()` ngay, khiến nếu admin đứng trong Nhà (`mapId 21–23`, [Player.java](../../src/player/Player.java#L395) bỏ qua `pet.update()`) hoặc đang ở Làng Aru chưa tới chu kỳ `Player.update()`, đệ tử không hiện ngay hoặc đệ tử cũ kẹt trạng thái.
-  - Kiểm tra `nroblackgoku.part` xác nhận đủ 15 part hiển thị (`282, 285, 288, 297..299, 304, 508..510, 553, 1624, 1627..1629`) của cả 5 loại đệ tử và đủ icon trong `data/icon/x4`.
+  - Kiểm tra khi thử nghiệm thực tế trên client: nhận đệ xong hiện thông báo ngay nhưng đệ không xuất hiện tức thì mà một lúc sau mới hiện. Nguyên nhân: `PetService.createNewPet` chỉ gán `hpg/mpg` rồi gọi `pet.nPoint.setFullHpMp()` mà chưa gọi `pet.nPoint.calPoint()`, làm `hpMax = 0`, `hp = 0` → `pet.isDie() == true` → `Pet.joinMapMaster()` bị bỏ qua ở thời điểm tạo cho đến khi có chu kỳ cập nhật sau tính lại chỉ số và hồi sinh đệ.
 
 ## Phương án
 
@@ -17,7 +17,7 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
 - Thêm bảng mô tả `PetOption` (`typePet` `0..4`) và hàm `grantPetForAdmin(Player player, byte typePet)` / `createOrReplacePet(Player player, byte typePet, byte gender)` trong [PetService.java](../../src/services/PetService.java):
   - Xác thực `player != null`, `0 <= typePet <= 4`, chuẩn hóa `gender` (`0..2`, mặc định theo `player.gender`).
   - Nếu `player.pet != null`: gỡ hợp thể an toàn (`unFusion()` nếu `player.zone != null`, ngược lại đặt lại `player.fusion.typeFusion = ConstPlayer.NON_FUSION`) rồi gọi `player.pet.dispose()` (tự thoát map cũ và giải phóng tham chiếu `master`), gán `player.pet = null` trước khi tạo đệ mới.
-  - Tạo đệ đồng bộ qua `createNewPet(player, typePet == 1, typePet == 2, typePet == 3, typePet == 4, gender)` giữ nguyên chỉ số gốc của từng loại (tách khỏi `P2-08`).
+  - Tạo đệ đồng bộ qua `createNewPet(player, typePet == 1, typePet == 2, typePet == 3, typePet == 4, gender)` giữ nguyên chỉ số gốc của từng loại (tách khỏi `P2-08`), và gọi `pet.nPoint.calPoint()` trước `pet.nPoint.setFullHpMp()` để đệ tử có ngay `hpMax > 0`, `hp > 0` (`!isDie()`) và `joinMapMaster()` đẩy gói `-5` vào map đồng bộ ngay khi nhận.
   - Nếu `player.zone != null`: gọi ngay `player.pet.joinMapMaster()`, thông báo `"Đã nhận đệ tử <Tên>"` qua `Service.gI().sendThongBao`, và gửi lời chào trên đệ tử nếu đệ vào cùng khu với sư phụ.
 - Cập nhật [NpcFactory.java](../../src/npc/NpcFactory.java):
   - `MENU_ADMIN` nhánh `case 1`: kiểm tra `player.isAdmin()` (đã có ở đầu switch `MENU_ADMIN`) và mở `ConstNpc.MENU_ADMIN_PET` hiển thị đủ 5 loại đệ tử (`"Đệ tử\nthường"`, `"Đệ tử\nMabư"`, `"Đệ tử\nBeerus"`, `"Đệ tử\nBlack Goku"`, `"Black Goku\nRose"`, `"Đóng"`) kèm thông tin đệ hiện tại.
@@ -38,18 +38,20 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ client tích hợp**
 |---|---|---|---|---|
 | Kiểm tra quyền admin (P0-01) | Gọi `CON_MEO.confirmMenu` ở `MENU_ADMIN` (`select=1`) và `MENU_ADMIN_PET` (`select=0..4`) với `isAdmin=false` | Không mở menu đệ, không tạo/thay `player.pet` | `testAdminPetSelectionMenu`: `isAdmin=false` giữ nguyên `indexMenu` và `player.pet == null` | Đạt unit |
 | Mở menu hiển thị đủ 5 đệ | Admin gọi `MENU_ADMIN` (`select=1`) | Mở `ConstNpc.MENU_ADMIN_PET` với đủ 5 loại (`0..4`) và nút `"Đóng"`, chưa đổi `player.pet` | `testAdminPetSelectionMenu`: chuyển sang `ConstNpc.MENU_ADMIN_PET` (`534`), gói `32` chứa đủ `"Đệ tử\nthường"`, `"Đệ tử\nMabư"`, `"Đệ tử\nBeerus"`, `"Đệ tử\nBlack Goku"`, `"Black Goku\nRose"`, `"Đóng"` | Đạt unit |
-| Tạo và thay thế cả 5 loại | Admin chọn lần lượt `select = 0, 1, 2, 3, 4`, kể cả khi đang hợp thể Porata | `player.pet.typePet` khớp `0..4`, đệ cũ `beforeDispose == true` và `master == null`, fusion reset về `NON_FUSION`, `getHead/getBody/getLeg` hợp lệ | `testAdminPetSelectionMenu`: cả 5 loại `0..4` khớp `typePet`, đầu (`285/297/508/1627/1624`), thân, chân, `-player.id`; đệ cũ `master == null`, `beforeDispose == true`, `nPoint == null`, `fusion == NON_FUSION` | Đạt unit |
+| Tạo và thay thế cả 5 loại | Admin chọn lần lượt `select = 0, 1, 2, 3, 4`, kể cả khi đang hợp thể Porata và khi đang đứng trong map | `player.pet.typePet` khớp `0..4`, `hp > 0`, `hpMax > 0`, `!isDie()`, đệ vào ngay `player.zone` và gửi gói `-5` đồng bộ, đệ cũ bị `dispose`, fusion reset | `testAdminPetSelectionMenu`: cả 5 loại `0..4` khớp `typePet`, đầu (`285/297/508/1627/1624`), thân, chân, `-player.id`, `hp > 0`, `hpMax > 0`, `!isDie()`, `current.zone == testZone`, `Message(-5)` gửi đồng bộ ngay lúc nhận; đệ cũ `master == null`, `beforeDispose == true`, `nPoint == null`, `fusion == NON_FUSION` | Đạt unit |
 | Đóng menu và chỉ số biên | Admin chọn `select = 5` ("Đóng"), `-1`, `9` | Giữ nguyên `player.pet` hiện tại, không ném exception | `testAdminPetSelectionMenu`: đệ hiện tại giữ nguyên không bị `dispose` | Đạt unit |
-| Thử trực tiếp trên client | Build JAR, chạy `run.bat`, mở `Mod Vũ Đăng V231`, chat `menu` -> `Đệ tử` -> chọn từng loại | Hiện bảng đủ 5 loại, nhận đệ xong thấy đệ đứng cạnh ngay | Chưa chạy trên client thật | Chưa chạy |
+| Thử trực tiếp trên client | Build JAR, chạy `run.bat`, mở `Mod Vũ Đăng V231`, chat `menu` -> `Đệ tử` -> chọn từng loại | Hiện bảng đủ 5 loại, nhận đệ xong thấy đệ đứng cạnh ngay | Đã build `dist\NgocRongOnline.jar` (`1497487` byte), người dùng chạy `run.bat` và test trực tiếp trên client xác nhận đạt (`tôi test client oke hết rồi`) | Đạt (client) |
 
 ## Nhật ký từng lượt
 
 | Ngày | Thay đổi và lý do | Môi trường, lệnh, kết quả và lỗi đã sửa | Trạng thái và bước tiếp |
 |---|---|---|---|
-| 16/12/2026 | Đọc `NpcFactory`, `PetService`, `Pet`, `Player`, `ConstNpc`, `UseItem` và kiểm tra DB `part`; lập kế hoạch `ADM-01`; thêm `ConstNpc.MENU_ADMIN_PET = 534`, `PetService.grantPetForAdmin` / `createOrReplacePet` (dọn đệ cũ/hợp thể, đặt `beforeDispose = true`, gọi `joinMapMaster()` ngay, thông báo + chat), cập nhật `NpcFactory` mở đủ 5 loại đệ, và thêm `testAdminPetSelectionMenu`. | Windows, JDK `--release 17`: lần chạy test đầu phát hiện `Player` giả lập cần `isPlayer = true` để qua `NpcService.createMenu`, lần hai phát hiện `Player.dispose()` không tự đặt `beforeDispose = true` (đã thêm `player.pet.beforeDispose = true` trước `dispose()`). Chạy lại `test\run-tests.ps1` đạt **`PASS: 1214 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`; log SQL rollback giả lập dự kiến ở `P0-13`, `P2-04`). `build.bat` trong `build\adm-01-package-qa` tạo sạch `NgocRongOnline.jar` (`1.482.062` byte). | **Chờ client tích hợp**: người dùng chạy `build.bat` cập nhật `dist\NgocRongOnline.jar`, khởi động `run.bat` và test `menu -> Đệ tử` trên `Mod Vũ Đăng V231`. |
+| 16/12/2026 | Đọc `NpcFactory`, `PetService`, `Pet`, `Player`, `ConstNpc`, `UseItem` và kiểm tra DB `part`; lập kế hoạch `ADM-01`; thêm `ConstNpc.MENU_ADMIN_PET = 534`, `PetService.grantPetForAdmin` / `createOrReplacePet` (dọn đệ cũ/hợp thể, đặt `beforeDispose = true`, gọi `joinMapMaster()` ngay, thông báo + chat), cập nhật `NpcFactory` mở đủ 5 loại đệ, và thêm `testAdminPetSelectionMenu`. | Windows, JDK `--release 17`: lần chạy test đầu phát hiện `Player` giả lập cần `isPlayer = true` để qua `NpcService.createMenu`, lần hai phát hiện `Player.dispose()` không tự đặt `beforeDispose = true` (đã thêm `player.pet.beforeDispose = true` trước `dispose()`). Chạy lại `test\run-tests.ps1` đạt **`PASS: 1214 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`; log SQL rollback giả lập dự kiến ở `P0-13`, `P2-04`). `build.bat` trong `build\adm-01-package-qa` tạo sạch `NgocRongOnline.jar` (`1.482.062` byte). | Đã commit trong `b7cb1876`, chờ test thực tế trên client. |
+| 16/12/2026 | Test thực tế phát hiện nhận đệ báo thành công nhưng một lúc sau đệ mới hiện. Xác định nguyên nhân tại `PetService.createNewPet` thiếu `pet.nPoint.calPoint()` trước `setFullHpMp()`, làm `hpMax = 0`, `hp = 0` (`isDie() == true`), khiến `joinMapMaster()` bỏ qua ở thời điểm tạo. Sửa gọi `pet.nPoint.calPoint()` trước `setFullHpMp()` và bổ sung assert `!isDie()` + `Zone` spawn đồng bộ (`Message(-5)`) vào `testAdminPetSelectionMenu`. | Windows, JDK `--release 17`: `test\run-tests.ps1` đạt **`PASS: 1260 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`; log SQL rollback giả lập dự kiến ở `P0-13`, `P2-04`). `build.bat` trong `build\adm-01-fix-qa` tạo sạch `NgocRongOnline.jar` (`1.484.307` byte). | **Chờ client tích hợp**: người dùng cần tắt server đang giữ cổng `14445`, chạy `build.bat` rồi `run.bat` và test lại nhận đệ tức thì trên client. |
+| 16/12/2026 | Nghiệm thu sau kiểm thử thực tế trên `dist\NgocRongOnline.jar` mới (`1497487` byte) và `run.bat`: người dùng xác nhận test client đạt toàn bộ; tổng bộ test hiện tại đạt `1296 assertions` (`run-tests.ps1`), `git diff --check` sạch. | `run-tests.ps1`: `PASS: 1296 assertions` (`SKIP` symlink Windows); `build.bat`: `dist\NgocRongOnline.jar` (`1497487` byte); người dùng xác nhận test client OK. | **Done**. |
 
 ## Trước khi đánh dấu Done
 
-- [ ] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (gồm kiểm thử trên client thật).
-- [ ] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
-- [ ] Đã cập nhật [changelog](../../CHANGELOG.md) và tài liệu liên quan.
+- [x] Tất cả tiêu chí bắt buộc đã đạt trên bản cuối và có bằng chứng (gồm kiểm thử trên client thật).
+- [x] Đã rà diff, file mới, lỗi, cảnh báo và các ca bỏ qua.
+- [x] Đã cập nhật [changelog](../../CHANGELOG.md) và tài liệu liên quan.

@@ -88,6 +88,10 @@ import services.func.UseItem;
 import server.Client;
 import server.Maintenance;
 import server.Manager;
+import server.ServerAdminControl;
+import server.ServerAdminControl.NoticeMode;
+import server.ServerAdminControl.ServerStatusSnapshot;
+import server.ServerControlFrame;
 import shop.ShopCostPayment;
 import player.system.Template.AchievementQuest;
 import player.system.Template.AchievementTemplate;
@@ -124,6 +128,7 @@ public final class TestSuite {
             testIconProviderAndMapAssets();
             testAdminPetSelectionMenu();
             testAdminTargetPetAndEggHatching();
+            testServerAdminControlPanel();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -2580,7 +2585,16 @@ public final class TestSuite {
                 equal("Đóng", dis.readUTF(), "option 5 closes menu");
             }
 
-            // 3. Admin selects each pet type 0..4, replacing fused previous pet safely
+            // 3. Admin selects each pet type 0..4, replacing fused previous pet safely and spawning immediately in zone
+            map.Map testMap = new map.Map(0, "LangAru", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                    new int[1][1], new int[0], 1, 15, new ArrayList<>());
+            Zone testZone = testMap.zones.get(0);
+            Manager.MAPS.add(testMap);
+            player.zone = testZone;
+            player.location.x = 300;
+            player.location.y = 432;
+            testZone.addPlayer(player);
+
             byte[] expectedTypes = {0, 1, 2, 3, 4};
             short[] expectedHeads = {285, 297, 508, 1627, 1624};
             Pet previous = null;
@@ -2588,12 +2602,19 @@ public final class TestSuite {
                 if (previous != null) {
                     player.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
                 }
+                outbound.clear();
                 player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
                 conMeo.confirmMenu(player, select);
                 Pet current = player.pet;
                 check(current != null, "pet created for admin option " + select);
                 equal(expectedTypes[select], current.typePet, "pet type matches selection " + select);
                 equal(-player.id, current.id, "pet id matches -masterId");
+                check(!current.isDie() && current.nPoint.hp > 0 && current.nPoint.hpMax > 0,
+                        "new pet immediately alive with positive hp/hpMax for selection " + select);
+                check(current.zone == testZone && testZone.getHumanoids().contains(current),
+                        "new pet synchronously joined master zone on selection " + select);
+                check(outbound.stream().anyMatch(m -> m.command == -5),
+                        "zone spawn packet -5 sent immediately on selection " + select);
                 equal(expectedHeads[select], current.getHead(), "pet head matches typePet " + expectedTypes[select]);
                 check(current.getBody() > 0 && current.getLeg() > 0, "pet body and leg valid for type " + expectedTypes[select]);
                 if (previous != null) {
@@ -2617,6 +2638,7 @@ public final class TestSuite {
             check(player.pet == keepPet && !keepPet.beforeDispose && keepPet.nPoint != null,
                     "invalid option leaves current pet untouched");
         } finally {
+            Manager.MAPS.clear();
             Manager.NPCS.clear();
         }
     }
@@ -2829,6 +2851,121 @@ public final class TestSuite {
             Manager.NPCS.clear();
             Manager.ITEM_TEMPLATES.clear();
             Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
+    }
+
+    private static void testServerAdminControlPanel() throws Exception {
+        byte previousExpRate = Manager.RATE_EXP_SERVER;
+        try {
+            List<String> popupNotices = new ArrayList<>();
+            List<String> marqueeNotices = new ArrayList<>();
+            List<String> maintenanceNotices = new ArrayList<>();
+            AtomicInteger shutdownCalls = new AtomicInteger();
+            AtomicLong fakeClock = new AtomicLong(1_000_000L);
+            AtomicInteger expHolder = new AtomicInteger(1);
+
+            Maintenance testMaintenance = Maintenance.createForTest(
+                    fakeClock::get,
+                    ms -> fakeClock.addAndGet(ms),
+                    maintenanceNotices::add,
+                    shutdownCalls::incrementAndGet);
+
+            ServerAdminControl control = new ServerAdminControl(
+                    () -> 12,
+                    () -> 15,
+                    expHolder::get,
+                    expHolder::set,
+                    popupNotices::add,
+                    marqueeNotices::add,
+                    testMaintenance);
+
+            check(!control.sendServerNotice(null, NoticeMode.POPUP_AND_MARQUEE),
+                    "Null notice must be rejected");
+            check(!control.sendServerNotice("   ", NoticeMode.POPUP_AND_MARQUEE),
+                    "Blank notice must be rejected");
+            check(!control.sendServerNotice("a".repeat(ServerAdminControl.MAX_NOTICE_LENGTH + 1), NoticeMode.POPUP_ONLY),
+                    "Over-length notice must be rejected");
+            check(popupNotices.isEmpty() && marqueeNotices.isEmpty(),
+                    "Rejected notices must not broadcast");
+
+            check(control.sendServerNotice("  Bao tri dinh ky  ", NoticeMode.POPUP_AND_MARQUEE),
+                    "Valid notice in dual mode must succeed");
+            check(control.sendServerNotice("Chi popup", NoticeMode.POPUP_ONLY),
+                    "Popup-only notice must succeed");
+            check(control.sendServerNotice("Chi chu chay", NoticeMode.MARQUEE_ONLY),
+                    "Marquee-only notice must succeed");
+            check(control.sendServerNotice("Mac dinh", null),
+                    "Null NoticeMode should default to sending notice cleanly");
+            equal(3, popupNotices.size(), "Popup channel should receive 3 broadcasts");
+            equal(3, marqueeNotices.size(), "Marquee channel should receive 3 broadcasts");
+            equal("Bao tri dinh ky", popupNotices.get(0), "Trimmed notice must reach popup");
+            equal("Chi chu chay", marqueeNotices.get(1), "Marquee-only text must reach marquee");
+
+            check(!control.updateExpRate(0, true), "EXP rate 0 must be rejected");
+            check(!control.updateExpRate(-5, true), "Negative EXP rate must be rejected");
+            check(!control.updateExpRate(101, true), "EXP rate > 100 must be rejected");
+            equal(1, expHolder.get(), "Rejected EXP update must keep previous value");
+
+            check(control.updateExpRate(10, true), "Valid EXP rate 10 with announce must succeed");
+            equal(10, expHolder.get(), "EXP writer should receive 10");
+            check(popupNotices.stream().anyMatch(msg -> msg.contains("x10")),
+                    "Announced EXP change should broadcast x10 to popup");
+
+            int popupCountBeforeSilent = popupNotices.size();
+            check(control.updateExpRate(100, false), "EXP rate 100 without announce must succeed");
+            equal(100, expHolder.get(), "EXP writer should receive 100");
+            equal(popupCountBeforeSilent, popupNotices.size(),
+                    "Silent EXP update must not broadcast announcement");
+
+            Manager.RATE_EXP_SERVER = 2;
+            check(ServerAdminControl.DEFAULT.updateExpRate(5, false),
+                    "Default admin control should update Manager.RATE_EXP_SERVER");
+            equal((byte) 5, Manager.RATE_EXP_SERVER, "Manager.RATE_EXP_SERVER should update live to 5");
+
+            check(!control.scheduleMaintenance(0), "0-second maintenance schedule must fail");
+            check(!control.scheduleMaintenance(-1), "Negative maintenance schedule must fail");
+            check(!control.scheduleMaintenance(ServerAdminControl.MAX_MAINTENANCE_SECONDS + 1),
+                    "Over-max maintenance schedule must fail");
+
+            ServerStatusSnapshot idleSnapshot = control.snapshot();
+            equal(12, idleSnapshot.onlinePlayers(), "Snapshot should report online player count");
+            equal(15, idleSnapshot.sessions(), "Snapshot should report active session count");
+            equal(100, idleSnapshot.expRate(), "Snapshot should report current EXP rate");
+            check(!idleSnapshot.countingDown() && !idleSnapshot.running(),
+                    "Snapshot should report idle maintenance before scheduling");
+
+            check(control.scheduleMaintenance(30), "30-second maintenance schedule should start");
+            check(!control.scheduleMaintenance(15), "Duplicate maintenance schedule while active must fail");
+
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (shutdownCalls.get() == 0 && System.nanoTime() < deadline) {
+                Thread.sleep(10L);
+            }
+            equal(1, shutdownCalls.get(), "Scheduled maintenance must invoke shutdown exactly once");
+            check(!maintenanceNotices.isEmpty(), "Scheduled maintenance should broadcast countdown message");
+
+            AtomicInteger immediateShutdownCalls = new AtomicInteger();
+            Maintenance immediateMaintenance = Maintenance.createForTest(
+                    fakeClock::get,
+                    ms -> fakeClock.addAndGet(ms),
+                    msg -> { },
+                    immediateShutdownCalls::incrementAndGet);
+            ServerAdminControl immediateControl = new ServerAdminControl(
+                    () -> 0,
+                    () -> 0,
+                    () -> 1,
+                    rate -> { },
+                    msg -> { },
+                    msg -> { },
+                    immediateMaintenance);
+            immediateControl.maintainImmediately();
+            equal(1, immediateShutdownCalls.get(), "Immediate maintenance must invoke shutdown once");
+
+            ServerControlFrame.launchIfDesktopSupported();
+            ServerControlFrame.disposeIfOpen();
+        } finally {
+            ServerControlFrame.disposeIfOpen();
+            Manager.RATE_EXP_SERVER = previousExpRate;
         }
     }
 

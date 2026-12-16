@@ -71,6 +71,10 @@ public class Maintenance extends Thread {
         return this.running;
     }
 
+    public int getRemainingSeconds() {
+        return Math.max(0, this.time);
+    }
+
     /** Schedules maintenance after {@code duration} {@code unit}; keeps players active until countdown ends. */
     public boolean startAfter(long duration, TimeUnit unit) {
         if (!reserveCountdown(duration, unit)) {
