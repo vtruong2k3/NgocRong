@@ -48,6 +48,7 @@ public class ServerManager {
     public static int EVENT_SEVER = 0;
 
     private static ServerManager instance;
+    private final ShutdownCoordinator shutdownCoordinator = ShutdownCoordinator.createDefault();
 
     public static boolean isRunning;
 
@@ -100,7 +101,7 @@ public class ServerManager {
             Network.gI().init().setAcceptHandler(new ISessionAcceptHandler() {
                 @Override
                 public void sessionInit(ISession is) {
-                    if (!canConnectWithIp(is.getIP())) {
+                    if (!isRunning || Maintenance.isRunning || !canConnectWithIp(is.getIP())) {
                         is.disconnect();
                         return;
                     }
@@ -118,7 +119,7 @@ public class ServerManager {
             }).setTypeSessionClone(MySession.class)
               .setDoSomeThingWhenClose(() -> {
                   Logger.error("SERVER CLOSE\n");
-                  System.exit(0);
+                  close();
               })
               .start(PORT);
         } catch (Exception e) {
@@ -153,20 +154,6 @@ public class ServerManager {
         }
     }
     public void close() {
-        isRunning = false;
-        try {
-            ClanService.gI().close();
-        } catch (Exception e) {
-            Logger.error("Lỗi save clan!\n");
-        }
-        try {
-            ConsignShopManager.gI().save();
-        } catch (Exception e) {
-            Logger.error("Lỗi save shop ký gửi!\n");
-        }
-        Client.gI().close();
-        Logger.success("SUCCESSFULLY MAINTENANCE!\n");
-        ServerControlFrame.disposeIfOpen();
-        System.exit(0);
+        shutdownCoordinator.execute();
     }
 }

@@ -12,6 +12,8 @@ import utils.TimeUtil;
 import utils.Util;
 
 import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -54,6 +56,13 @@ public class TransactionService implements Runnable {
                 Service.gI().sendThongBao(pl, "Chức năng bảo vệ đã được bật. Bạn vui lòng kiểm tra lại");
                 return;
             }
+            if (Maintenance.isRunning && action != CANCEL_TRADE) {
+                if (trade != null) {
+                    trade.cancelTrade();
+                }
+                Service.gI().sendThongBao(pl, "Server đang bảo trì, giao dịch tạm khóa");
+                return;
+            }
             if (action == SEND_INVITE_TRADE) {
                 pl.idMark.setTransactionWP(false);
                 pl.idMark.setTransactionWVP(false);
@@ -77,7 +86,14 @@ public class TransactionService implements Runnable {
                             trade = PLAYER_TRADE.get(plMap);
                         }
                         if (trade == null) {
-                            if (action == SEND_INVITE_TRADE) {
+                            if (Maintenance.isRunning && action != CANCEL_TRADE) {
+                if (trade != null) {
+                    trade.cancelTrade();
+                }
+                Service.gI().sendThongBao(pl, "Server đang bảo trì, giao dịch tạm khóa");
+                return;
+            }
+            if (action == SEND_INVITE_TRADE) {
                                 if (Util.canDoWithTime(pl.idMark.getLastTimeTrade(), TIME_DELAY_TRADE)
                                         && Util.canDoWithTime(plMap.idMark.getLastTimeTrade(), TIME_DELAY_TRADE)) {
                                     boolean checkLogout1 = false;
@@ -202,6 +218,16 @@ public class TransactionService implements Runnable {
         Trade trade = PLAYER_TRADE.get(player);
         if (trade != null) {
             trade.cancelTrade();
+        }
+    }
+
+    /** Cancels all active player trades safely during server maintenance shutdown. */
+    public void cancelAllTrades() {
+        List<Trade> activeTrades = new ArrayList<>(PLAYER_TRADE.values());
+        for (Trade trade : activeTrades) {
+            if (trade != null) {
+                trade.cancelTrade();
+            }
         }
     }
 

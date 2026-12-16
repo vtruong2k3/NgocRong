@@ -62,8 +62,13 @@ public class Client implements Runnable {
     }
 
     private void remove(MySession session) {
+        removeAndReport(session);
+    }
+
+    private boolean removeAndReport(MySession session) {
+        boolean saved = true;
         if (session.player != null) {
-            this.remove(session.player);
+            saved = this.removeAndReport(session.player);
             session.player.dispose();
         }
         if (session.joinedGame) {
@@ -75,24 +80,35 @@ public class Client implements Runnable {
             }
         }
         ServerManager.gI().disconnect(session);
+        return saved;
     }
 
     private void remove(Player player) {
+        removeAndReport(player);
+    }
+
+    private boolean removeAndReport(Player player) {
         this.players_id.remove(player.id);
         this.players_name.remove(player.name);
-        this.players_userId.remove(player.getSession().userId);
+        if (player.getSession() != null) {
+            this.players_userId.remove(player.getSession().userId);
+        }
         this.players.remove(player);
         if (!player.beforeDispose) {
             player.beforeDispose = true;
-            player.mapIdBeforeLogout = player.zone.map.mapId;
-            if (player.idNRNM != -1) {
+            if (player.zone != null && player.zone.map != null) {
+                player.mapIdBeforeLogout = player.zone.map.mapId;
+            }
+            if (player.idNRNM != -1 && player.zone != null) {
                 ItemMap itemMap = new ItemMap(player.zone, player.idNRNM, 1, player.location.x, player.location.y, -1);
                 Service.gI().dropItemMap(player.zone, itemMap);
                 NgocRongNamecService.gI().pNrNamec[player.idNRNM - 353] = "";
                 NgocRongNamecService.gI().idpNrNamec[player.idNRNM - 353] = -1;
                 player.idNRNM = -1;
             }
-            ChangeMapService.gI().exitMap(player);
+            if (player.zone != null) {
+                ChangeMapService.gI().exitMap(player);
+            }
             TransactionService.gI().cancelTrade(player);
             if (player.clan != null) {
                 player.clan.removeMemberOnline(null, player);
@@ -115,17 +131,21 @@ public class Client implements Runnable {
                 if (player.pet.mobMe != null) {
                     player.pet.mobMe.mobMeDie();
                 }
-                ChangeMapService.gI().exitMap(player.pet);
+                if (player.pet.zone != null) {
+                    ChangeMapService.gI().exitMap(player.pet);
+                }
             }
         }
-        PlayerDAO.updatePlayer(player);
+        return PlayerDAO.tryUpdatePlayer(player);
     }
 
-    public void kickSession(MySession session) {
+    public boolean kickSession(MySession session) {
         if (session != null) {
-            this.remove(session);
+            boolean saved = this.removeAndReport(session);
             session.disconnect();
+            return saved;
         }
+        return true;
     }
 
     public Player getPlayer(long playerId) {
@@ -140,15 +160,62 @@ public class Client implements Runnable {
         return this.players_name.get(name);
     }
 
+    public record ClientShutdownResult(int attempted, int saved, List<Long> failedPlayerIds) {
+    }
+
     public void close() {
+        closeWithReport(pl -> {
+            if (pl.getSession() != null) {
+                return this.kickSession(pl.getSession());
+            }
+            boolean ok = this.removeAndReport(pl);
+            pl.dispose();
+            return ok;
+        });
+    }
+
+    /** Disconnects and saves every tracked player snapshot, returning reconciliation counts and failed IDs. */
+    public ClientShutdownResult closeWithReport() {
+        return closeWithReport(pl -> {
+            if (pl.getSession() != null) {
+                return this.kickSession(pl.getSession());
+            }
+            boolean ok = this.removeAndReport(pl);
+            pl.dispose();
+            return ok;
+        });
+    }
+
+    /** Testable shutdown hook allowing deterministic failure injection per player. */
+    public ClientShutdownResult closeWithReport(java.util.function.Predicate<Player> saver) {
         Logger.log(Logger.YELLOW, "BEGIN KICK OUT SESSION " + players.size() + "\n");
+        int attempted = 0;
+        int saved = 0;
+        List<Long> failedPlayerIds = new ArrayList<>();
         while (!players.isEmpty()) {
             Player pl = players.remove(0);
-            if (pl != null && pl.getSession() != null) {
-                this.kickSession(pl.getSession());
+            if (pl == null) {
+                continue;
+            }
+            attempted++;
+            boolean ok = false;
+            try {
+                ok = saver.test(pl);
+            } catch (Exception e) {
+                Logger.logException(Client.class, e, "Unexpected failure saving player id=" + pl.id);
+            }
+            if (ok) {
+                saved++;
+            } else {
+                failedPlayerIds.add(pl.id);
             }
         }
-        Logger.success("SUCCESSFUL\n");
+        if (failedPlayerIds.isEmpty()) {
+            Logger.success("SUCCESSFUL\n");
+        } else {
+            Logger.error("FAILED SAVING PLAYERS: " + failedPlayerIds + "\n");
+        }
+        return new ClientShutdownResult(attempted, saved, failedPlayerIds);
     }
 
     private void update() {

@@ -76,17 +76,25 @@ public class Network implements INetwork, Runnable {
 
     @Override
     public INetwork close() {
+        closeWithoutCallback();
+        if (this.serverClose != null) {
+            this.serverClose.serverClose();
+        }
+        return this;
+    }
+
+    /** Stops accepting new TCP connections cleanly without triggering the abrupt close callback. */
+    public synchronized void closeWithoutCallback() {
         this.start = false;
+        if (this.selector != null) {
+            this.selector.wakeup();
+        }
         if (this.serverSocketChannel != null) {
             try {
                 this.serverSocketChannel.close();
             } catch (IOException ex) {
             }
         }
-        if (this.serverClose != null) {
-            this.serverClose.serverClose();
-        }
-        return this;
     }
 
     @Override

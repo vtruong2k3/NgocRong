@@ -52,13 +52,14 @@ Ngày lập 16/12/2026 · Trạng thái **Chờ kiểm thử tích hợp server/
 | Gọi lặp & gọi song song | Hai luồng cùng gọi `startAfter(30, SECONDS)` + gọi lặp `start(60)`, `startNew(120)`, `startImmediately()` x2 | Chỉ 1 phiên chạy và callback đóng thực thi đúng 1 lần | `acceptedCount == 1`, `closeRace == 1`; luồng nền được ngắt khi đóng ngay | Đạt mô phỏng |
 | Người chơi vẫn cập nhật | Kiểm tra `Maintenance.isRunning`, `isCountingDown()`, `isMaintenanceRunning()` và gọi `player.update()` lúc đếm ngược | `isCountingDown() == true`, `Maintenance.isRunning == false` suốt báo trước; chuyển `running = true` sau hết giờ | `testMaintenanceCountdown`: `playerUpdatedDuringNotice == true`, `isMaintenanceRunning() == true` sau khi kết thúc | Đạt unit |
 | Nút admin & lời gọi `NpcFactory` | Kiểm tra tĩnh chữ `"Bảo trì\n30 giây"`, lời gọi `startAfter(30, TimeUnit.SECONDS)` và tham số `0 / -30 / null` | Nhãn nút rõ đơn vị; `startAfter(0 / -30 / null)` bị từ chối | Đọc chuỗi nguồn `Command.java` và `NpcFactory.java` + ca từ chối tham số sai trong `TestSuite` | Đạt unit |
-| Quy trình P1-10 đầy đủ trên server | Chạy server thử thật đến khi đóng qua `ServerManager.close()` | Quy trình lưu bang/ký gửi/player và thoát đúng 1 lần | Cần kiểm thử tích hợp server + DB cùng `P1-10` | Chưa chạy |
+| Quy trình P1-10 đầy đủ trên server | Chạy server thử thật đến khi đóng qua `ServerManager.close()` | Quy trình lưu bang/ký gửi/player và thoát đúng 1 lần | Đã nối `ShutdownCoordinator` (`P1-10`) với `Maintenance`; ca mô phỏng `2s` trong `testShutdownCoordinatorSequenceAndFailureExit` đạt, còn chờ diễn tập trên server/DB thật | Đạt mô phỏng (chờ server thật) |
 
 ## Nhật ký từng lượt
 
 | Ngày | Thay đổi và lý do | Môi trường, lệnh, kết quả và lỗi đã sửa | Trạng thái và bước tiếp |
 |---|---|---|---|
 | 16/12/2026 | Lập kế hoạch `P2-03`, sửa `Maintenance.java` (tách `isScheduled`/`isRunning`, `startAfter(long, TimeUnit)`, bộ đếm theo `deadlineMillis`, khóa đóng một lần), cập nhật nhãn `"Bảo trì\n30 giây"` ở `Command.java` và `startAfter(30, TimeUnit.SECONDS)` ở `NpcFactory.java`, bổ sung `testMaintenanceCountdown` vào `TestSuite.java`. | Windows, JDK `--release 17`: `test\run-tests.ps1` đạt **`PASS: 1058 assertions`** (bỏ qua ca symlink Windows của `P0-04`; lỗi SQL in ra là ca giả lập của `P0-13`). Đóng gói `build.bat` trong `build\p2-03-package-qa` thành công, tạo `NgocRongOnline.jar` (1.468.198 byte) rồi xóa thư mục tạm để không ghi đè JAR theo dõi. `git diff --check` sạch (chỉ có cảnh báo CRLF trên Windows). | **Chờ kiểm thử tích hợp server/P1-10.** Còn chờ diễn tập tắt server/client thật qua `P1-10`. |
+| 16/12/2026 | Hoàn thiện quy trình tắt server `P1-10` ([ShutdownCoordinator](../../src/server/ShutdownCoordinator.java)) và bổ sung kiểm thử ghép `Maintenance` + `ShutdownCoordinator` trong `testShutdownCoordinatorSequenceAndFailureExit`. | `test/run-tests.ps1` → `PASS: 1439 assertions`, `build.bat` → `dist\NgocRongOnline.jar` (`1510540` byte). | **Chờ diễn tập tắt server thật** qua `run.bat` + DB trước khi đánh dấu Done. |
 
 ## Trước khi đánh dấu Done
 

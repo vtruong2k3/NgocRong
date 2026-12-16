@@ -317,16 +317,21 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
     }
 
     public static void updatePlayer(Player player) {
+        tryUpdatePlayer(player);
+    }
+
+    /** Attempts to save a loaded player snapshot; returns false if persistence fails. */
+    public static boolean tryUpdatePlayer(Player player) {
         if (player == null) {
-            return;
+            return true;
         }
         synchronized (player) {
             if (player.skipDatabaseSaveAfterTradeFailure) {
                 if (player.isOffline) player.dispose();
-                return;
+                return true;
             }
             if (player.idMark == null || !player.idMark.isLoadedAllDataPlayer()) {
-                return;
+                return true;
             }
             long startedAt = System.currentTimeMillis();
             try (Connection con = BlackGokuManager.getConnection()) {
@@ -344,8 +349,10 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
                             + "m: Player " + player.name + " saved successfully! "
                             + (System.currentTimeMillis() - startedAt) + "ms\n");
                 }
+                return true;
             } catch (Exception e) {
                 Logger.logException(PlayerDAO.class, e, "Lỗi save player " + player.name);
+                return false;
             }
         }
     }

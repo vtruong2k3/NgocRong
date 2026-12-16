@@ -978,49 +978,85 @@ public class ClanService {
     }
 
     public void close() {
-        PreparedStatement ps;
-        try (Connection con = BlackGokuManager.getConnection();) {
-            ps = con.prepareStatement("update clan set slogan = ?, img_id = ?, power_point = ?, max_member = ?, clan_point = ?, level = ?, members = ?, name_2 = ?, tops = ? where id = ? limit 1");
-            for (Clan clan : Manager.CLANS) {
-                JSONArray dataArray = new JSONArray();
-                JSONObject dataObject = new JSONObject();
-                for (ClanMember cm : clan.members) {
-                    dataObject.put("id", cm.id);
-                    dataObject.put("name", cm.name);
-                    dataObject.put("head", cm.head);
-                    dataObject.put("body", cm.body);
-                    dataObject.put("leg", cm.leg);
-                    dataObject.put("role", cm.role);
-                    dataObject.put("donate", cm.donate);
-                    dataObject.put("receive_donate", cm.receiveDonate);
-                    dataObject.put("member_point", cm.memberPoint);
-                    dataObject.put("clan_point", cm.clanPoint);
-                    dataObject.put("join_time", cm.joinTime);
-                    dataObject.put("ask_pea_time", cm.timeAskPea);
-                    dataObject.put("power", cm.powerPoint);
-                    dataArray.add(dataObject.toJSONString());
-                    dataObject.clear();
+        List<Integer> failedClanIds = saveAllWithReport();
+        if (!failedClanIds.isEmpty()) {
+            Logger.error("Lỗi save clan IDs: " + failedClanIds + "\n");
+        }
+    }
+
+    /** Saves all loaded clans and returns any clan IDs that failed to persist. */
+    @SuppressWarnings("unchecked")
+    public List<Integer> saveAllWithReport() {
+        List<Clan> snapshot = new ArrayList<>(Manager.CLANS);
+        List<Integer> failedClanIds = new ArrayList<>();
+        if (snapshot.isEmpty()) {
+            return failedClanIds;
+        }
+        String sql = "update clan set slogan = ?, img_id = ?, power_point = ?, max_member = ?, clan_point = ?, level = ?, members = ?, name_2 = ?, tops = ? where id = ? limit 1";
+        try (Connection con = BlackGokuManager.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            for (Clan clan : snapshot) {
+                if (clan == null) {
+                    continue;
                 }
-
-                String member = dataArray.toJSONString();
-                dataArray.clear();
-
-                ps.setString(1, clan.slogan);
-                ps.setInt(2, clan.imgId);
-                ps.setLong(3, clan.powerPoint);
-                ps.setByte(4, clan.maxMember);
-                ps.setInt(5, clan.capsuleClan);
-                ps.setInt(6, clan.level);
-                ps.setString(7, member);
-                ps.setString(8, clan.name2);
-                ps.setString(9, "cc");
-                ps.setInt(10, clan.id);
+                bindClanUpdate(ps, clan);
                 ps.addBatch();
             }
             ps.executeBatch();
-            ps.close();
-        } catch (Exception e) {
+            return failedClanIds;
+        } catch (Exception batchError) {
+            Logger.logException(ClanService.class, batchError, "Clan batch save failed; isolating failing clan IDs");
         }
+
+        // Fall back per-clan so unaffected clans still flush and failing IDs are reported precisely.
+        for (Clan clan : snapshot) {
+            if (clan == null) {
+                continue;
+            }
+            try (Connection con = BlackGokuManager.getConnection();
+                 PreparedStatement ps = con.prepareStatement(sql)) {
+                bindClanUpdate(ps, clan);
+                ps.executeUpdate();
+            } catch (Exception clanError) {
+                failedClanIds.add(clan.id);
+                Logger.logException(ClanService.class, clanError, "Failed to save clan id=" + clan.id);
+            }
+        }
+        return failedClanIds;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void bindClanUpdate(PreparedStatement ps, Clan clan) throws Exception {
+        JSONArray dataArray = new JSONArray();
+        JSONObject dataObject = new JSONObject();
+        for (ClanMember cm : clan.members) {
+            dataObject.put("id", cm.id);
+            dataObject.put("name", cm.name);
+            dataObject.put("head", cm.head);
+            dataObject.put("body", cm.body);
+            dataObject.put("leg", cm.leg);
+            dataObject.put("role", cm.role);
+            dataObject.put("donate", cm.donate);
+            dataObject.put("receive_donate", cm.receiveDonate);
+            dataObject.put("member_point", cm.memberPoint);
+            dataObject.put("clan_point", cm.clanPoint);
+            dataObject.put("join_time", cm.joinTime);
+            dataObject.put("ask_pea_time", cm.timeAskPea);
+            dataObject.put("power", cm.powerPoint);
+            dataArray.add(dataObject.toJSONString());
+            dataObject.clear();
+        }
+        String member = dataArray.toJSONString();
+        ps.setString(1, clan.slogan);
+        ps.setInt(2, clan.imgId);
+        ps.setLong(3, clan.powerPoint);
+        ps.setByte(4, clan.maxMember);
+        ps.setInt(5, clan.capsuleClan);
+        ps.setInt(6, clan.level);
+        ps.setString(7, member);
+        ps.setString(8, clan.name2);
+        ps.setString(9, "cc");
+        ps.setInt(10, clan.id);
     }
 
     public int capsule(Clan clan) {

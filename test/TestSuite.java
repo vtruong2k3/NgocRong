@@ -112,12 +112,17 @@ import services.func.TradeApproval;
 import services.func.TradePersistence;
 import services.func.UseItem;
 import server.Client;
+import server.Client.ClientShutdownResult;
 import server.Maintenance;
 import server.Manager;
 import server.ServerAdminControl;
 import server.ServerAdminControl.NoticeMode;
 import server.ServerAdminControl.ServerStatusSnapshot;
 import server.ServerControlFrame;
+import server.ShutdownCoordinator;
+import server.ShutdownCoordinator.ShutdownReport;
+import services.func.Trade;
+import services.func.TransactionService;
 import shop.ShopCostPayment;
 import player.system.Template.AchievementQuest;
 import player.system.Template.AchievementTemplate;
@@ -162,6 +167,7 @@ public final class TestSuite {
             testItemBodyToBoxAndEnemyList();
             testPlayerDataCodecCompatibility();
             testSuperRankHistoryCodecAndPersistence();
+            testShutdownCoordinatorSequenceAndFailureExit();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -3719,6 +3725,117 @@ public final class TestSuite {
         loaded.idMark.setLoadedAllDataPlayer(true);
         loaded.skipDatabaseSaveAfterTradeFailure = true;
         SuperRankDAO.updatePlayer(loaded); // returns early without throwing/connecting to DB
+    }
+
+    private static void testShutdownCoordinatorSequenceAndFailureExit() throws Exception {
+        // 1. Clean shutdown runs steps in strict order and blocks duplicate calls
+        List<String> steps = new ArrayList<>();
+        AtomicInteger exitCode = new AtomicInteger(-1);
+        ShutdownCoordinator cleanCoordinator = new ShutdownCoordinator(
+                () -> steps.add("stop"),
+                () -> steps.add("cancel-trades"),
+                () -> {
+                    steps.add("players");
+                    return new ClientShutdownResult(3, 3, List.of());
+                },
+                () -> {
+                    steps.add("clans");
+                    return List.of();
+                },
+                () -> {
+                    steps.add("consign");
+                    return true;
+                },
+                () -> steps.add("close-pool"),
+                exitCode::set);
+
+        ShutdownReport okReport = cleanCoordinator.execute();
+        equal(List.of("stop", "cancel-trades", "players", "clans", "consign", "close-pool"), steps,
+                "Shutdown executes persistence and cleanup in exact required order");
+        check(okReport.allSucceeded(), "Clean shutdown succeeds");
+        equal(0, okReport.recommendedExitCode(), "Clean shutdown recommends exit 0");
+        equal(0, exitCode.get(), "Exit callback receives 0");
+
+        ShutdownReport dupReport = cleanCoordinator.execute();
+        check(dupReport.duplicateCall() && !dupReport.allSucceeded(), "Second close call is ignored safely");
+        equal(6, steps.size(), "Duplicate shutdown call does not re-run steps");
+
+        // 2. Partial DB failure in player, clan, or consign exits non-zero and preserves retry IDs
+        AtomicInteger failExit = new AtomicInteger(-1);
+        ShutdownCoordinator partialFail = new ShutdownCoordinator(
+                () -> {},
+                () -> {},
+                () -> new ClientShutdownResult(4, 2, List.of(501L, 502L)),
+                () -> List.of(77),
+                () -> false,
+                () -> steps.add("cleanup-still-runs"),
+                failExit::set);
+        ShutdownReport errReport = partialFail.execute();
+        check(!errReport.allSucceeded(), "Failure in players/clans/consign must not report success");
+        equal(1, errReport.recommendedExitCode(), "Failure recommends exit code 1");
+        equal(1, failExit.get(), "Exit action receives non-zero code on failure");
+        equal(List.of(501L, 502L), errReport.failedPlayerIds(), "Failed player IDs retained for retry");
+        equal(List.of(77), errReport.failedClanIds(), "Failed clan IDs retained for retry");
+        check(errReport.formatSummary().contains("501") && errReport.formatSummary().contains("77"),
+                "Summary reports failed IDs explicitly");
+        check(steps.contains("cleanup-still-runs"), "Network/pool cleanup runs even when persistence fails");
+
+        // 3. Client.closeWithReport handles null-session players and failing saves accurately
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            MySession s1 = new MySession(client) {
+                @Override
+                public void sendMessage(Message msg) {
+                }
+            };
+            Player p1 = new Player();
+            p1.id = 9951;
+            p1.name = "OnlineP1";
+            p1.setSession(s1);
+            Player p2 = new Player();
+            p2.id = 9952;
+            p2.name = "DetachedP2"; // session null
+            p2.setSession(null);
+
+            Client.gI().getPlayers().add(p1);
+            Client.gI().getPlayers().add(p2);
+            ClientShutdownResult clientRes = Client.gI().closeWithReport(pl -> pl.id != 9952L);
+            equal(2, clientRes.attempted(), "Client closes both attached and detached players");
+            equal(1, clientRes.saved(), "Successful save count is 1");
+            equal(List.of(9952L), clientRes.failedPlayerIds(), "Detached failing player ID 9952 reported");
+
+            // 4. Maintenance countdown stays non-running during notice then executes coordinator once
+            boolean prevRunning = Maintenance.isRunning;
+            try {
+                Maintenance.isRunning = false;
+                AtomicLong clock = new AtomicLong(5_000_000L);
+                List<String> notices = new ArrayList<>();
+                AtomicInteger coordinatorExit = new AtomicInteger(-1);
+                ShutdownCoordinator integratedShutdown = new ShutdownCoordinator(
+                        () -> Maintenance.isRunning = true,
+                        () -> TransactionService.gI().cancelAllTrades(),
+                        () -> new ClientShutdownResult(1, 1, List.of()),
+                        List::of,
+                        () -> true,
+                        () -> {},
+                        coordinatorExit::set);
+                Maintenance maint = Maintenance.createForTest(
+                        clock::get,
+                        ms -> clock.addAndGet(ms),
+                        notices::add,
+                        integratedShutdown::execute);
+                boolean duringNoticeOk = maint.runCountdownBlocking(2, TimeUnit.SECONDS);
+                check(duringNoticeOk, "Countdown executes to completion");
+                check(Maintenance.isRunning, "Coordinator flips Maintenance.isRunning at shutdown time");
+                equal(0, coordinatorExit.get(), "Integrated P2-03 + P1-10 exits cleanly with code 0");
+                equal(2, notices.size(), "Countdown sends expected 2s and 1s warnings before shutdown");
+            } finally {
+                Maintenance.isRunning = prevRunning;
+                Client.gI().getPlayers().remove(p1);
+                Client.gI().getPlayers().remove(p2);
+            }
+        }
     }
 
     private static BlackGokuResultSet singleRowResultSet(Map<String, Object> row) {

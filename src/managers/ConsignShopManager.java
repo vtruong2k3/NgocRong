@@ -80,7 +80,15 @@ public class ConsignShopManager {
     }
 
     public void save() {
+        trySave();
+    }
+
+    /** Persists all active consign orders in one transaction; returns false if DB sync fails. */
+    public boolean trySave() {
         List<ConsignItem> snapshot = snapshotItems();
+        if (snapshot.isEmpty()) {
+            return true;
+        }
         try (Connection con = BlackGokuManager.getConnection()) {
             JdbcTransaction.execute(con, tx -> {
                 for (ConsignItem it : snapshot) {
@@ -90,8 +98,10 @@ public class ConsignShopManager {
                 }
                 return null;
             });
+            return true;
         } catch (Exception e) {
             Logger.logException(ConsignShopManager.class, e, "Failed to sync consign shop on shutdown");
+            return false;
         }
     }
 }

@@ -40,7 +40,9 @@ public class BlackGokuManager {
     }
 
     public static void close() {
-        BlackGokuManager.ds.close();
+        if (BlackGokuManager.ds != null && !BlackGokuManager.ds.isClosed()) {
+            BlackGokuManager.ds.close();
+        }
     }
 
     private static void loadProperties() {
