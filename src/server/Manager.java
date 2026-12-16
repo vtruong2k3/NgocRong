@@ -138,6 +138,11 @@ public final class Manager {
         map.initMob(mapTemp.mobTemp, mapTemp.mobLevel, mapTemp.mobHp, mapTemp.mobX, mapTemp.mobY);
         map.initNpc(mapTemp.npcId, mapTemp.npcX, mapTemp.npcY);
     }
+    List<Integer> loadedMapIds = new ArrayList<>(MAP_TEMPLATES.length);
+    for (MapTemplate mapTemp : MAP_TEMPLATES) {
+        loadedMapIds.add(mapTemp.id);
+    }
+    data.MapAssetCache.DEFAULT.preloadMaps(loadedMapIds);
     new NonInteractiveNPC().initNonInteractiveNPC();
     new Thread(() -> {
         try {

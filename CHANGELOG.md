@@ -4,6 +4,19 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · P1-09 & P2-09 · Cache tài nguyên chuyển map (`MapAssetCache`) và tách bảng thưởng Vòng quay May Mắn (`RewardService`) · Chờ kiểm thử server/client thật
+
+- **Thay đổi (`P1-09`):**
+  - Thêm [MapAssetCache.java](src/data/MapAssetCache.java): cache LRU giới hạn (`DEFAULT_MAX_ENTRIES = 1024`, `DEFAULT_MAX_BYTES = 8 MiB`), an toàn đa luồng, có phiên bản (`version`, `reload()`), phân biệt rõ `AssetStatus` (`LOADED`, `MISSING`, `EMPTY`, `ERROR`), sao chép phòng vệ (`bytesCopy()`) và ghi trực tiếp vào gói mạng (`writeAssetOrZero`).
+  - Nối `Zone.mapInfo` trong [Zone.java](src/map/Zone.java#L676-L690) đọc `item_bg_map_data` và `eff_map` qua `MapAssetCache.DEFAULT` thay cho `FileIO.readFile` mở đĩa mỗi lần chuyển map; preload danh sách map đã biết ở cuối `Manager.initMap` trong [Manager.java](src/server/Manager.java#L140-L146).
+- **Thay đổi (`P2-09`):**
+  - Sửa `RewardService.getListItemLuckyRound` trong [RewardService.java](src/services/RewardService.java#L38-L170) rẽ nhánh nghiêm ngặt theo tham số `vip` (`true` vào bảng VIP gồm `1208, 1209, 1210, 884, 860, 955, 956`; `false` vào bảng thường) thay vì tung đồng xu `Util.isTrue(1, 2)` bỏ qua `vip`; gom helper `createVipRewardItem` và thêm overload nhận `Random`.
+- **Kiểm thử & đóng gói:**
+  - Bổ sung `testMapAssetCacheAndZoneMapInfo` và `testLuckyRoundRewardTableSelection` trong [TestSuite.java](test/TestSuite.java).
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` đạt **2.879 assertion** (`SKIP: symlink traversal check unavailable on this Windows account`).
+  - `build.bat` đóng gói thành công `dist\NgocRongOnline.jar` (`1.520.395` byte).
+- **Kế hoạch & việc còn lại:** [plan P1-09](docs/plans/P1-09-cache-tai-nguyen-chuyen-map.md), [plan P2-09](docs/plans/P2-09-vong-quay-bang-thuong-vip.md) đang ở trạng thái **Chờ kiểm thử trên server/client thật** (chuyển map lặp nhiều lần và quay vòng may mắn bằng Vàng vs Ngọc/Vé).
+
 ### 16/12/2026 · P0-12 · Hoàn thiện kiểm tra vùng/quy ước giao dịch hai người · Chờ kiểm thử DB/client thật
 - Cập nhật [Trade.java](src/services/func/Trade.java) và [TransactionService.java](src/services/func/TransactionService.java): kiểm tra cùng `Zone` (`tradeZone`), còn sống và chưa bảo trì ở `openTabTrade`/`addItemTrade`/`lockTran`/`acceptTrade`/`update`/`startTrade` (hủy sạch nếu đổi khu hoặc tử vong); giới hạn quy ước client cũ `quantity == 0 -> 1` chỉ cho vật phẩm đơn chiếc (`!isUpToUp || item.quantity == 1`) trong [Trade.java](src/services/func/Trade.java); rút gọn helper `stageOfferedItem`; bổ sung `TradeConnectionSupplier`, `tradeId` UUID và **sửa lỗi NPE ở `Trade.dispose()`** khi `player.idMark` bị giải phóng sau `kickSession` lúc rollback DB thất bại; bổ sung `ServerManager.recordDisconnect` tránh kéo bootstrap `Manager` khi dọn phiên.
 - Thêm `testTradeEndToEndWorkflow` trong [TestSuite.java](test/TestSuite.java) kiểm chứng khóa/sửa đề nghị/chống xác nhận lặp, quy ước `0`, đổi zone/tử vong hủy trade, stale inventory và rollback lỗi DB trên bản sao kết nối giả lập.

@@ -19,6 +19,7 @@ import player.Enemy;
 import player.Service.FriendAndEnemyService;
 import player.Service.InventoryService;
 import services.ItemService;
+import services.RewardService;
 import services.shenron.SummonDragon;
 import data.BlackGokuResultSet;
 import data.DataGame;
@@ -26,6 +27,11 @@ import data.IconProvider;
 import data.ImageRequestPolicy;
 import data.JdbcExecutor;
 import data.JdbcTransaction;
+import data.MapAssetCache;
+import data.MapAssetCache.AssetEntry;
+import data.MapAssetCache.AssetStatus;
+import data.MapAssetCache.AssetType;
+import data.MapAssetCache.CacheStats;
 import database.PlayerDataCodec;
 import clan.Clan;
 import dungeon.SnakeWay;
@@ -169,6 +175,8 @@ public final class TestSuite {
             testSuperRankHistoryCodecAndPersistence();
             testShutdownCoordinatorSequenceAndFailureExit();
             testTradeEndToEndWorkflow();
+            testMapAssetCacheAndZoneMapInfo();
+            testLuckyRoundRewardTableSelection();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -4085,6 +4093,211 @@ public final class TestSuite {
                     }
                     return defaultValue(method.getReturnType());
                 });
+    }
+
+    private static void testMapAssetCacheAndZoneMapInfo() throws Exception {
+        // 1. Real data/map assets match Zone.mapInfo bytes identically and reuse cache on repeat calls
+        MapAssetCache.DEFAULT.reload();
+        AssetEntry bg0 = MapAssetCache.DEFAULT.getOrLoad(AssetType.ITEM_BG, 0);
+        AssetEntry eff0 = MapAssetCache.DEFAULT.getOrLoad(AssetType.EFF_MAP, 0);
+        check(bg0.status() == AssetStatus.LOADED && bg0.byteLength() > 0, "Real map 0 background loads");
+        check(eff0.status() == AssetStatus.LOADED && eff0.byteLength() > 0, "Real map 0 effect loads");
+        byte[] directBg0 = Files.readAllBytes(Path.of("data", "map", "item_bg_map_data", "0"));
+        byte[] directEff0 = Files.readAllBytes(Path.of("data", "map", "eff_map", "0"));
+        check(Arrays.equals(directBg0, bg0.bytesCopy()), "Cached bg0 matches disk byte-for-byte");
+        check(Arrays.equals(directEff0, eff0.bytesCopy()), "Cached eff0 matches disk byte-for-byte");
+
+        // Returned defensive copies cannot mutate cached state
+        byte[] copyBg = bg0.bytesCopy();
+        copyBg[0] ^= (byte) 0xFF;
+        check(Arrays.equals(directBg0, MapAssetCache.DEFAULT.getOrLoad(AssetType.ITEM_BG, 0).bytesCopy()),
+                "Mutating defensive copy does not corrupt cached asset");
+
+        // Repeated loads on map 0 and map 150 (missing eff) serve from cache without extra disk reads
+        long readsBefore = MapAssetCache.DEFAULT.stats().diskReads();
+        for (int i = 0; i < 9; i++) {
+            check(MapAssetCache.DEFAULT.getOrLoad(AssetType.ITEM_BG, 0).hasContent(), "Cache hit bg 0");
+            check(MapAssetCache.DEFAULT.getOrLoad(AssetType.EFF_MAP, 0).hasContent(), "Cache hit eff 0");
+        }
+        equal(readsBefore, MapAssetCache.DEFAULT.stats().diskReads(),
+                "Repeated map switches must not perform extra disk reads");
+
+        AssetEntry missingEff = MapAssetCache.DEFAULT.getOrLoad(AssetType.EFF_MAP, 150);
+        equal(AssetStatus.MISSING, missingEff.status(), "Absent eff_map 150 reported explicitly as MISSING");
+        long readsAfterMiss = MapAssetCache.DEFAULT.stats().diskReads();
+        equal(AssetStatus.MISSING, MapAssetCache.DEFAULT.getOrLoad(AssetType.EFF_MAP, 150).status(),
+                "Negative lookup for MISSING effect stays cached");
+        equal(readsAfterMiss, MapAssetCache.DEFAULT.stats().diskReads(), "Cached MISSING avoids re-stat");
+
+        // Verify Zone.mapInfo sends valid packet (-24) using cached assets for map 0 and map 150
+        map.Map map0 = new map.Map(0, "LangAruCache", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        map.Map map150 = new map.Map(150, "NoEffCache", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<byte[]> outbound = new ArrayList<>();
+            List<Byte> outboundCommands = new ArrayList<>();
+            MySession session = new MySession(client) {
+                @Override
+                public void sendMessage(Message msg) {
+                    outboundCommands.add(msg.command);
+                    outbound.add(msg.getData());
+                }
+            };
+            Player p = new Player();
+            p.id = 9971;
+            p.isPlayer = true;
+            p.name = "MapCacheTester";
+            p.setSession(session);
+            p.nPoint.hpg = 1000;
+            p.nPoint.hpMax = 1000;
+            p.nPoint.hp = 1000;
+            p.zone = map0.zones.get(0);
+            map0.zones.get(0).addPlayer(p);
+
+            long diskReadsBeforeZone = MapAssetCache.DEFAULT.stats().diskReads();
+            map0.zones.get(0).mapInfo(p);
+            map0.zones.get(0).mapInfo(p);
+            equal(diskReadsBeforeZone, MapAssetCache.DEFAULT.stats().diskReads(),
+                    "Zone.mapInfo repeated calls incur zero extra disk reads");
+            equal(2, outbound.size(), "Zone.mapInfo emits 2 map packets");
+            equal(-24L, outboundCommands.get(0).longValue(), "Zone.mapInfo command matches -24");
+            check(Arrays.equals(outbound.get(0), outbound.get(1)),
+                    "Serialized Zone.mapInfo bytes stay identical across repeated transitions");
+
+            outbound.clear();
+            p.zone = map150.zones.get(0);
+            map150.zones.get(0).addPlayer(p);
+            map150.zones.get(0).mapInfo(p);
+            equal(1, outbound.size(), "Zone.mapInfo handles missing eff_map cleanly");
+        }
+
+        // 2. Temporary directory test for LOADED / EMPTY / ERROR, versioned reload, and bounded LRU eviction
+        Path tmpRoot = Files.createTempDirectory("nro-map-cache-test");
+        try {
+            Path bgDir = Files.createDirectories(tmpRoot.resolve("item_bg_map_data"));
+            Path effDir = Files.createDirectories(tmpRoot.resolve("eff_map"));
+            Files.write(bgDir.resolve("1"), new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+            Files.write(bgDir.resolve("2"), new byte[]{11, 12, 13, 14, 15, 16, 17, 18, 19, 20});
+            Files.write(bgDir.resolve("3"), new byte[]{21, 22, 23, 24, 25, 26, 27, 28, 29, 30});
+            Files.write(effDir.resolve("1"), new byte[0]); // 0-byte empty file
+            Files.createDirectory(effDir.resolve("2")); // directory triggers ERROR status
+
+            MapAssetCache bounded = new MapAssetCache(tmpRoot, 10, 20L);
+            equal(AssetStatus.LOADED, bounded.getOrLoad(AssetType.ITEM_BG, 1).status(), "Loaded map 1");
+            equal(AssetStatus.EMPTY, bounded.getOrLoad(AssetType.EFF_MAP, 1).status(), "0-byte file reports EMPTY");
+            equal(AssetStatus.ERROR, bounded.getOrLoad(AssetType.EFF_MAP, 2).status(), "Unreadable dir reports ERROR");
+            equal(AssetStatus.MISSING, bounded.getOrLoad(AssetType.EFF_MAP, 99).status(), "Absent file reports MISSING");
+
+            bounded.getOrLoad(AssetType.ITEM_BG, 2);
+            bounded.getOrLoad(AssetType.ITEM_BG, 3);
+            CacheStats stats = bounded.stats();
+            check(stats.totalBytes() <= 20L, "Cache respects 20-byte memory budget");
+            equal(1L, stats.errorCount(), "Error counter increments once for directory read failure");
+
+            long verBefore = bounded.getVersion();
+            Files.write(bgDir.resolve("3"), new byte[]{99, 98, 97});
+            long verAfter = bounded.reload();
+            check(verAfter > verBefore, "reload increments cache version");
+            AssetEntry updated = bounded.getOrLoad(AssetType.ITEM_BG, 3);
+            equal(verAfter, updated.version(), "Reloaded entry carries bumped version");
+            check(Arrays.equals(new byte[]{99, 98, 97}, updated.bytesCopy()), "Reload picks up new bytes on disk");
+        } finally {
+            try (var walk = Files.walk(tmpRoot)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                    }
+                });
+            }
+        }
+    }
+
+    private static void testLuckyRoundRewardTableSelection() {
+        Manager.ITEM_TEMPLATES.clear();
+        Manager.ITEM_OPTION_TEMPLATES.clear();
+        for (int i = 0; i <= 160; i++) {
+            ItemOptionTemplate opt = new ItemOptionTemplate();
+            opt.id = i;
+            opt.name = "Opt#" + i;
+            Manager.ITEM_OPTION_TEMPLATES.add(opt);
+        }
+        for (int i = 0; i <= 1215; i++) {
+            ItemTemplate tmpl = new ItemTemplate();
+            tmpl.id = (short) i;
+            tmpl.name = "Item#" + i;
+            tmpl.type = 0;
+            Manager.ITEM_TEMPLATES.add(tmpl);
+        }
+
+        try {
+            check(!LuckyRound.planSpin(LuckyRound.USING_GOLD, (byte) 1, 0).vip(), "Gold spin is non-VIP");
+            check(LuckyRound.planSpin(LuckyRound.USING_GEM, (byte) 1, 0).vip(), "Gem spin is VIP");
+            check(LuckyRound.planSpin(LuckyRound.USING_TICKET, (byte) 1, 0).vip(), "Ticket spin is VIP");
+
+            Set<Short> vipOnlyIds = Set.of((short) 1208, (short) 1209, (short) 1210, (short) 884, (short) 860, (short) 955, (short) 956);
+            Set<Short> normalFashionIds = Set.of(
+                    (short) 467, (short) 468, (short) 469, (short) 470, (short) 471,
+                    (short) 741, (short) 745, (short) 800, (short) 801, (short) 803, (short) 804,
+                    (short) 999, (short) 1000, (short) 1001);
+            Set<Short> normalOnlyIds = new java.util.HashSet<>(normalFashionIds);
+            normalOnlyIds.addAll(List.of((short) 18, (short) 19, (short) 20));
+            for (short id = 220; id <= 224; id++) normalOnlyIds.add(id);
+            for (short id = 828; id <= 842; id++) normalOnlyIds.add(id);
+
+            Player player = new Player();
+            equal(0, RewardService.gI().getListItemLuckyRound(player, 0, true, new java.util.Random(42L)).size(),
+                    "0 spin returns empty reward list");
+
+            List<Item> normalRewards = RewardService.gI().getListItemLuckyRound(player, 500, false, new java.util.Random(12345L));
+            List<Item> vipRewards = RewardService.gI().getListItemLuckyRound(player, 500, true, new java.util.Random(12345L));
+            equal(500, normalRewards.size(), "Normal spin returns exact requested count 500");
+            equal(500, vipRewards.size(), "VIP spin returns exact requested count 500");
+
+            int normalHitCount = 0;
+            int normalGoldFallback = 0;
+            for (Item it : normalRewards) {
+                check(!vipOnlyIds.contains(it.template.id),
+                        "Non-VIP spin must NEVER drop VIP item id=" + it.template.id);
+                if (normalOnlyIds.contains(it.template.id)) {
+                    normalHitCount++;
+                    if (normalFashionIds.contains(it.template.id)) {
+                        check(it.itemOptions.stream().anyMatch(o -> o.optionTemplate.id == 30),
+                                "Normal fashion reward carries option 30");
+                        check(it.itemOptions.stream().anyMatch(o -> o.optionTemplate.id == 93),
+                                "Normal fashion reward carries option 93");
+                    }
+                } else if (it.template.id == 189) {
+                    normalGoldFallback++;
+                }
+            }
+            check(normalHitCount > 0 && normalGoldFallback > 0,
+                    "Normal spin returns both normal-table items and default gold 189");
+
+            int vipHitCount = 0;
+            int vipGoldFallback = 0;
+            for (Item it : vipRewards) {
+                check(!normalOnlyIds.contains(it.template.id),
+                        "VIP spin must NEVER drop normal-only item id=" + it.template.id);
+                if (vipOnlyIds.contains(it.template.id)) {
+                    vipHitCount++;
+                    if (it.template.id != 956 && it.template.id != 955) {
+                        check(it.itemOptions.stream().anyMatch(o -> o.optionTemplate.id == 154),
+                                "VIP armor reward carries bind option 154");
+                    }
+                } else if (it.template.id == 189) {
+                    vipGoldFallback++;
+                }
+            }
+            check(vipHitCount > 0 && vipGoldFallback > 0,
+                    "VIP spin returns both VIP-table items and default gold 189 fallback");
+        } finally {
+            Manager.ITEM_TEMPLATES.clear();
+            Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
     }
 
     private static void check(boolean condition, String message) {

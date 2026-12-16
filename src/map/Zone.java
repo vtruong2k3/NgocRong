@@ -6,6 +6,8 @@ package map;
  * @Group Zalo: https://zalo.me/g/toiyeuvietnam2025
  */
 import consts.ConstTask;
+import data.MapAssetCache;
+import data.MapAssetCache.AssetType;
 import boss.Boss;
 import boss.BossID;
 import item.Item;
@@ -675,24 +677,14 @@ public class Zone {
 
             // bg item
             try {
-                final byte[] bgItem = FileIO.readFile("data/map/item_bg_map_data/" + this.map.mapId);
-                if (bgItem != null && bgItem.length > 0) {
-                    msg.writer().write(bgItem);
-                } else {
-                    msg.writer().writeShort(0);
-                }
+                MapAssetCache.DEFAULT.writeAssetOrZero(AssetType.ITEM_BG, this.map.mapId, msg.writer());
             } catch (Exception e) {
                 msg.writer().writeShort(0);
             }
 
             // eff item
             try {
-                final byte[] effItem = FileIO.readFile("data/map/eff_map/" + this.map.mapId);
-                if (effItem != null && effItem.length > 0) {
-                    msg.writer().write(effItem);
-                } else {
-                    msg.writer().writeShort(0);
-                }
+                MapAssetCache.DEFAULT.writeAssetOrZero(AssetType.EFF_MAP, this.map.mapId, msg.writer());
             } catch (Exception e) {
                 msg.writer().writeShort(0);
             }

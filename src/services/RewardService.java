@@ -12,6 +12,8 @@ import player.Service.InventoryService;
 import utils.Util;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class RewardService {
 
@@ -36,137 +38,75 @@ public class RewardService {
 
     //========================LUCKY ROUND========================
     public List<Item> getListItemLuckyRound(Player player, int num, boolean vip) {
+        return getListItemLuckyRound(player, num, vip, ThreadLocalRandom.current());
+    }
+
+    /** Rolls Lucky Round rewards deterministically using the supplied PRNG and strict VIP vs normal table routing. */
+    public List<Item> getListItemLuckyRound(Player player, int num, boolean vip, Random rng) {
         List<Item> list = new ArrayList<>();
+        if (num <= 0) {
+            return list;
+        }
+        Random random = rng != null ? rng : ThreadLocalRandom.current();
         for (int i = 0; i < num; i++) {
             Item it = ItemService.gI().createNewItem((short) 189); // Vàng mặc định
-            it.quantity = Util.nextInt(5, 50) * 1000;
-            boolean success = Util.isTrue(1, 2);
+            it.quantity = nextIntInclusive(random, 5, 50) * 1000;
+            boolean success = isChanceTrue(random, 1, 2);
 
-            if (Util.isTrue(1, 2)) {
-                // VIP - Thay thế vật phẩm nếu thỏa mãn điều kiện
-                if (Util.isTrue(5, 100)) {
-                    it = ItemService.gI().createNewItem((short) 1208); // Ả Rập
-                    it.itemOptions.clear();
-                    it.itemOptions.add(new ItemOption(50, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new ItemOption(77, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new ItemOption(103, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new Item.ItemOption(154, 0)); // Không bán lại
-                    // Xác suất 99% thêm option 93
-                    if (!Util.isTrue(1, 100)) {
-                        it.itemOptions.add(new Item.ItemOption(93, Util.nextInt(3, 15))); // HSD
-                    }
-                    it.quantity = 1;
-                } else if (Util.isTrue(5, 100)) {
-                    it = ItemService.gI().createNewItem((short) 1209); // Ả Rập
-                    it.itemOptions.clear();
-                    it.itemOptions.add(new ItemOption(50, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new ItemOption(77, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new ItemOption(103, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new Item.ItemOption(154, 0)); // Không bán lại
-                    // Xác suất 99% thêm option 93
-                    if (!Util.isTrue(1, 100)) {
-                        it.itemOptions.add(new Item.ItemOption(93, Util.nextInt(3, 15))); // HSD
-                    }
-                    it.quantity = 1;
-                } else if (Util.isTrue(5, 100)) {
-                    it = ItemService.gI().createNewItem((short) 1210); // Ả Rập
-                    it.itemOptions.clear();
-                    it.itemOptions.add(new ItemOption(50, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new ItemOption(77, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new ItemOption(103, Util.nextInt(20, 25)));
-                    it.itemOptions.add(new Item.ItemOption(154, 0)); // Không bán lại
-                    // Xác suất 99% thêm option 93
-                    if (!Util.isTrue(1, 100)) {
-                        it.itemOptions.add(new Item.ItemOption(93, Util.nextInt(3, 15))); // HSD
-                    }
-                    it.quantity = 1;
-
-                    } else if (Util.isTrue(5, 100)) {
-                    it = ItemService.gI().createNewItem((short) 884);// hit
-                    it.itemOptions.clear();
-                    it.itemOptions.add(new ItemOption(50, Util.nextInt(20, 30)));
-                    it.itemOptions.add(new ItemOption(77, Util.nextInt(20, 30)));
-                    it.itemOptions.add(new ItemOption(103, Util.nextInt(20, 30)));
-                    it.itemOptions.add(new ItemOption(5, Util.nextInt(20, 30)));
-                    it.itemOptions.add(new Item.ItemOption(154, 0)); // Không bán lại
-                    // Xác suất 99% thêm option 93
-                    if (!Util.isTrue(1, 100)) {
-                        it.itemOptions.add(new Item.ItemOption(93, Util.nextInt(3, 15))); // HSD
-                    }
-                    it.quantity = 1;
-                } else if (Util.isTrue(5, 100)) {
-                    it = ItemService.gI().createNewItem((short) 860); //mị nương
-                    it.itemOptions.clear();
-                     it.itemOptions.add(new ItemOption(50, Util.nextInt(20, 30)));
-                    it.itemOptions.add(new ItemOption(77, Util.nextInt(20, 30)));
-                    it.itemOptions.add(new ItemOption(103, Util.nextInt(20, 30)));
-                    it.itemOptions.add(new Item.ItemOption(117, 24));
-                    it.itemOptions.add(new Item.ItemOption(154, 0)); // Không bán lại
-                    // Xác suất 99% thêm option 93
-                    if (!Util.isTrue(1, 100)) {
-                        it.itemOptions.add(new Item.ItemOption(93, Util.nextInt(3, 15))); // HSD
-                    }
-                    it.quantity = 1;
-                } else if (Util.isTrue(1, 100)) {
-                    // Thay thế bó hoa gold 1 (ID 955)
-                    it = ItemService.gI().createNewItem((short) 955); // Bó hoa hồng 1
-                    it.itemOptions.clear();
-                    it.itemOptions.add(new Item.ItemOption(50, Util.nextInt(1,10))); // Sức đánh
-                    it.itemOptions.add(new Item.ItemOption(77, Util.nextInt (1,10))); // HP
-                    it.itemOptions.add(new Item.ItemOption(103, Util.nextInt (1,10))); // Ki
-                    // Xác suất 99% thêm option 93
-                    if (!Util.isTrue(1, 100)) {
-                        it.itemOptions.add(new Item.ItemOption(93, Util.nextInt(3, 15))); // HSD
-                    }
-                    it.quantity = 1;
-                } else if (Util.isTrue(5, 100)) {
-                    it = ItemService.gI().createNewItem((short) 956);// Đá bảo vệ
+            if (vip) {
+                boolean vipRewardSelected = true;
+                if (isChanceTrue(random, 5, 100)) {
+                    it = createVipRewardItem((short) 1208, 20, 25, false, -1, true, random);
+                } else if (isChanceTrue(random, 5, 100)) {
+                    it = createVipRewardItem((short) 1209, 20, 25, false, -1, true, random);
+                } else if (isChanceTrue(random, 5, 100)) {
+                    it = createVipRewardItem((short) 1210, 20, 25, false, -1, true, random);
+                } else if (isChanceTrue(random, 5, 100)) {
+                    it = createVipRewardItem((short) 884, 20, 30, true, -1, true, random);
+                } else if (isChanceTrue(random, 5, 100)) {
+                    it = createVipRewardItem((short) 860, 20, 30, false, 24, true, random);
+                } else if (isChanceTrue(random, 1, 100)) {
+                    it = createVipRewardItem((short) 955, 1, 10, false, -1, false, random);
+                } else if (isChanceTrue(random, 5, 100)) {
+                    it = ItemService.gI().createNewItem((short) 956); // Đá bảo vệ
                     it.itemOptions.clear();
                     it.quantity = 1;
+                } else {
+                    vipRewardSelected = false;
                 }
-
-                // Nếu không chọn được vật phẩm từ danh sách VIP thì gọi itemRand để lấy vật phẩm mặc định
-                if (it.quantity == 0) {
-                    it = itemRand(it, success);
+                if (!vipRewardSelected) {
+                    it = itemRand(it, success, random);
                 }
             } else {
-                // Không VIP
-                if (Util.isTrue(1, 2)) {
-                    // Các item mặc định khi không có item VIP
+                // Không VIP (vàng): chỉ quay trong bảng thường
+                if (isChanceTrue(random, 1, 2)) {
                     int[] itemId = {467, 468, 469, 470, 471, 741, 745, 800, 801, 803, 804, 1000};
-                    int itemid = itemId[Util.nextInt(itemId.length)];
-                    if (Util.isTrue(20, 100)) {
+                    int itemid = itemId[random.nextInt(itemId.length)];
+                    if (isChanceTrue(random, 20, 100)) {
                         int[] itemId2 = {467, 468, 469, 470, 471, 741, 745, 800, 801, 803, 804, 999, 1000, 1001};
-                        itemid = itemId2[Util.nextInt(itemId2.length)];
+                        itemid = itemId2[random.nextInt(itemId2.length)];
                     }
                     byte[] option = {77, 80, 81, 103, 50, 94, 5};
-                    byte optionid;
-                    byte param;
                     Item vpdl = ItemService.gI().createNewItem((short) itemid);
                     vpdl.itemOptions.clear();
-                    optionid = option[Util.nextInt(0, 6)];
-                    param = (byte) Util.nextInt(5, 10);
+                    byte optionid = option[nextIntInclusive(random, 0, 6)];
+                    byte param = (byte) nextIntInclusive(random, 5, 10);
                     vpdl.itemOptions.add(new Item.ItemOption(optionid, param));
                     vpdl.itemOptions.add(new Item.ItemOption(30, 0));
-                    vpdl.itemOptions.add(new Item.ItemOption(93, Util.nextInt(1, 30)));
+                    vpdl.itemOptions.add(new Item.ItemOption(93, nextIntInclusive(random, 1, 30)));
                     it = vpdl;
                     it.quantity = 1;
-                } else if (Util.isTrue(1, 100)) {
-                    // Thay thế với các item ngẫu nhiên khác
-                    it = ItemService.gI().createNewItem((short) Util.nextInt(18, 20));
-                    it.quantity = Util.nextInt(1, 5);
-                } else if (Util.isTrue(1, 30)) {
-                    // Các vật phẩm từ 220 đến 224
-                    it = ItemService.gI().createNewItem((short) Util.nextInt(220, 224));
-                    it.quantity = Util.nextInt(1, 5);
-                } else if (Util.isTrue(1, 100)) {
-                    // Các vật phẩm từ 828 đến 842
-                    it = ItemService.gI().createNewItem((short) Util.nextInt(828, 842));
-                    it.quantity = Util.nextInt(1, 5);
+                } else if (isChanceTrue(random, 1, 100)) {
+                    it = ItemService.gI().createNewItem((short) nextIntInclusive(random, 18, 20));
+                    it.quantity = nextIntInclusive(random, 1, 5);
+                } else if (isChanceTrue(random, 1, 30)) {
+                    it = ItemService.gI().createNewItem((short) nextIntInclusive(random, 220, 224));
+                    it.quantity = nextIntInclusive(random, 1, 5);
+                } else if (isChanceTrue(random, 1, 100)) {
+                    it = ItemService.gI().createNewItem((short) nextIntInclusive(random, 828, 842));
+                    it.quantity = nextIntInclusive(random, 1, 5);
                 }
-
-                // Nếu không chọn được vật phẩm từ danh sách không VIP thì gọi itemRand
-                it = itemRand(it, success);
+                it = itemRand(it, success, random);
             }
 
             list.add(it);
@@ -174,11 +114,48 @@ public class RewardService {
         return list;
     }
 
-// Phương thức itemRand sẽ trả về vật phẩm mặc định nếu không thành công
+    private Item createVipRewardItem(short itemId, int minStat, int maxStat,
+            boolean includeCrit, int beautyParam, boolean bindNoSell, Random rng) {
+        Item item = ItemService.gI().createNewItem(itemId);
+        item.itemOptions.clear();
+        item.itemOptions.add(new ItemOption(50, nextIntInclusive(rng, minStat, maxStat)));
+        item.itemOptions.add(new ItemOption(77, nextIntInclusive(rng, minStat, maxStat)));
+        item.itemOptions.add(new ItemOption(103, nextIntInclusive(rng, minStat, maxStat)));
+        if (includeCrit) {
+            item.itemOptions.add(new ItemOption(5, nextIntInclusive(rng, minStat, maxStat)));
+        }
+        if (beautyParam >= 0) {
+            item.itemOptions.add(new Item.ItemOption(117, beautyParam));
+        }
+        if (bindNoSell) {
+            item.itemOptions.add(new Item.ItemOption(154, 0));
+        }
+        if (!isChanceTrue(rng, 1, 100)) {
+            item.itemOptions.add(new Item.ItemOption(93, nextIntInclusive(rng, 3, 15)));
+        }
+        item.quantity = 1;
+        return item;
+    }
+
+    private static int nextIntInclusive(Random rng, int from, int to) {
+        return from + rng.nextInt(to - from + 1);
+    }
+
+    private static boolean isChanceTrue(Random rng, long ratioPercentage, long totalPercentage) {
+        if (totalPercentage <= 0) {
+            return false;
+        }
+        return rng.nextLong(totalPercentage) < ratioPercentage;
+    }
+
+    // Phương thức itemRand sẽ trả về vật phẩm mặc định nếu không thành công
     public Item itemRand(Item item, boolean success) {
+        return itemRand(item, success, ThreadLocalRandom.current());
+    }
+
+    private Item itemRand(Item item, boolean success, Random rng) {
         if (!success) {
-            // Trả về item vàng mặc định nếu không thành công
-            item = ItemService.gI().createNewItem((short) 189, Util.nextInt(5, 12) * 1000);
+            item = ItemService.gI().createNewItem((short) 189, nextIntInclusive(rng, 5, 12) * 1000);
         }
         return item;
     }
