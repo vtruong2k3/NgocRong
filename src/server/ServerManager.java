@@ -33,13 +33,14 @@ import managers.SuperRankManager;
 import interfaces.ISessionAcceptHandler;
 import boss.BossManager.BrolyManager;
 import boss.BossManager.FinalBossManager;
+import java.util.concurrent.ConcurrentHashMap;
 import player.Service.ClanService;
 
 public class ServerManager {
 
     public static String timeStart;
 
-    public static final Map<Object, Object> CLIENTS = new HashMap<>();
+    public static final Map<Object, Object> CLIENTS = new ConcurrentHashMap<>();
     public static String NAME_SERVER = "Ngọc Rồng Black Goku"; // Tên Máy Chủ
     public static String DOMAIN = "https://nroblackgoku.click/"; // Domain Truy Cập
     public static String NAME = "NRO Black Goku"; // Name Khi Vào Giao Diện Game
@@ -101,7 +102,7 @@ public class ServerManager {
             Network.gI().init().setAcceptHandler(new ISessionAcceptHandler() {
                 @Override
                 public void sessionInit(ISession is) {
-                    if (!isRunning || Maintenance.isRunning || !canConnectWithIp(is.getIP())) {
+                    if (!isRunning || Maintenance.isRunning || !registerIpConnection(is)) {
                         is.disconnect();
                         return;
                     }
@@ -126,40 +127,80 @@ public class ServerManager {
             Logger.error("Lỗi khi khởi động máy chủ: " + e.getMessage());
         }
     }
-    private boolean canConnectWithIp(String ipAddress) {
-        Object o = CLIENTS.get(ipAddress);
-        if (o == null) {
-            CLIENTS.put(ipAddress, 1);
-            return true;
-        } else {
-            int n = Integer.parseInt(String.valueOf(o));
-            if (n < Manager.MAX_PER_IP) {
-                n++;
-                CLIENTS.put(ipAddress, n);
-                return true;
-            } else {
-                return false;
+    private boolean registerIpConnection(ISession session) {
+        if (session == null) {
+            return false;
+        }
+        if (tryAcquireIpSlot(CLIENTS, session.getIP(), Manager.MAX_PER_IP)) {
+            if (session instanceof MySession mySession) {
+                mySession.markIpSlotRegistered();
             }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean canConnectWithIp(String ipAddress) {
+        return tryAcquireIpSlot(CLIENTS, ipAddress, Manager.MAX_PER_IP);
+    }
+
+    public static boolean tryAcquireIpSlot(Map<Object, Object> clients, String ipAddress, int maxPerIp) {
+        if (clients == null || ipAddress == null || ipAddress.isEmpty() || maxPerIp <= 0) {
+            return false;
+        }
+        final boolean[] acquired = {false};
+        clients.compute(ipAddress, (key, existing) -> {
+            int current = parseClientCount(existing);
+            if (current >= maxPerIp) {
+                return existing != null ? current : null;
+            }
+            acquired[0] = true;
+            return current + 1;
+        });
+        return acquired[0];
+    }
+
+    public static int releaseIpSlot(Map<Object, Object> clients, String ipAddress) {
+        if (clients == null || ipAddress == null || ipAddress.isEmpty()) {
+            return 0;
+        }
+        final int[] remaining = {0};
+        clients.computeIfPresent(ipAddress, (key, existing) -> {
+            int next = parseClientCount(existing) - 1;
+            if (next <= 0) {
+                remaining[0] = 0;
+                return null;
+            }
+            remaining[0] = next;
+            return next;
+        });
+        return remaining[0];
+    }
+
+    private static int parseClientCount(Object value) {
+        if (value == null) {
+            return 0;
+        }
+        if (value instanceof Number num) {
+            return Math.max(0, num.intValue());
+        }
+        try {
+            return Math.max(0, Integer.parseInt(String.valueOf(value)));
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
+
     public void disconnect(MySession session) {
         recordDisconnect(session);
     }
 
     /** Updates per-IP connection count without triggering full ServerManager bootstrap when called from shutdown/tests. */
     public static void recordDisconnect(MySession session) {
-        if (session == null) {
+        if (session == null || !session.consumeIpSlotRegistered()) {
             return;
         }
-        Object o = CLIENTS.get(session.getIP());
-        if (o != null) {
-            int n = Integer.parseInt(String.valueOf(o));
-            n--;
-            if (n < 0) {
-                n = 0;
-            }
-            CLIENTS.put(session.getIP(), n);
-        }
+        releaseIpSlot(CLIENTS, session.getIP());
     }
     public void close() {
         shutdownCoordinator.execute();

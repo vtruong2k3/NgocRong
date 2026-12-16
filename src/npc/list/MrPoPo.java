@@ -5,7 +5,7 @@ import consts.ConstNpc;
 import dungeon.DestronGas;
 import services.dungeon.DestronGasService;
 import npc.Npc;
-import static npc.NpcFactory.PLAYERID_OBJECT;
+import npc.NpcFactory;
 import player.Player;
 import map.Service.NpcService;
 import services.Service;
@@ -84,8 +84,12 @@ public class MrPoPo extends Npc {
                 } else if (player.idMark.getIndexMenu() == 2) {
                     if (select == 0) {
                         if (player.clan.KhiGasHuyDiet == null) {
-                            DestronGasService.gI().openKhiGasHuyDiet(player, Byte.parseByte(String.valueOf(PLAYERID_OBJECT.get(player.id))));
+                            Object levelObj = NpcFactory.consumeMenuObject(player);
+                            if (levelObj != null) {
+                                DestronGasService.gI().openKhiGasHuyDiet(player, Byte.parseByte(String.valueOf(levelObj)));
+                            }
                         } else {
+                            NpcFactory.clearMenuObject(player.id);
                             DestronGasService.gI().openKhiGasHuyDiet(player, (byte) 0);
                         }
                     }

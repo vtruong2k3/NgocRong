@@ -13,11 +13,14 @@ import utils.Util;
 
 import java.sql.Connection;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.function.BiFunction;
 import server.ServerManager;
 
 public class TransactionService implements Runnable {
@@ -121,15 +124,25 @@ public class TransactionService implements Runnable {
                                 }
                             } else {
                                 if (plMap.idMark.getPlayerTradeId() == pl.id) {
+                                    Trade startedTrade = null;
+                                    boolean busy = false;
                                     synchronized (PLAYER_TRADE) {
                                         trade = PLAYER_TRADE.get(pl);
-                                        if (trade == null) trade = PLAYER_TRADE.get(plMap);
-                                        if (trade == null && plMap.idMark.getPlayerTradeId() == pl.id) {
-                                            trade = new Trade(pl, plMap);
-                                            trade.openTabTrade();
-                                        } else if (trade != null) {
-                                            Service.gI().sendThongBao(pl, "Không thể thực hiện");
+                                        if (trade == null) {
+                                            trade = PLAYER_TRADE.get(plMap);
                                         }
+                                        if (trade == null && plMap.idMark.getPlayerTradeId() == pl.id) {
+                                            startedTrade = new Trade(pl, plMap);
+                                            PLAYER_TRADE.put(pl, startedTrade);
+                                            PLAYER_TRADE.put(plMap, startedTrade);
+                                        } else if (trade != null) {
+                                            busy = true;
+                                        }
+                                    }
+                                    if (startedTrade != null) {
+                                        startedTrade.openTabTrade();
+                                    } else if (busy) {
+                                        Service.gI().sendThongBao(pl, "Không thể thực hiện");
                                     }
                                 }
                             }
@@ -207,12 +220,32 @@ public class TransactionService implements Runnable {
         }
     }
 
+    public static Trade tryStartTrade(Player pl1, Player pl2, BiFunction<Player, Player, Trade> factory) {
+        if (pl1 == null || pl2 == null || pl1 == pl2 || factory == null) {
+            return null;
+        }
+        synchronized (PLAYER_TRADE) {
+            if (PLAYER_TRADE.get(pl1) != null || PLAYER_TRADE.get(pl2) != null) {
+                return null;
+            }
+            Trade created = factory.apply(pl1, pl2);
+            if (created != null) {
+                PLAYER_TRADE.put(pl1, created);
+                PLAYER_TRADE.put(pl2, created);
+            }
+            return created;
+        }
+    }
+
     /**
      * Hủy giao dịch
      *
      * @param player
      */
     public void cancelTrade(Player player) {
+        if (player == null) {
+            return;
+        }
         Trade trade = PLAYER_TRADE.get(player);
         if (trade != null) {
             trade.cancelTrade();
@@ -221,8 +254,9 @@ public class TransactionService implements Runnable {
 
     /** Cancels all active player trades safely during server maintenance shutdown. */
     public void cancelAllTrades() {
-        List<Trade> activeTrades = new ArrayList<>(PLAYER_TRADE.values());
-        for (Trade trade : activeTrades) {
+        Set<Trade> uniqueTrades = Collections.newSetFromMap(new IdentityHashMap<>());
+        uniqueTrades.addAll(PLAYER_TRADE.values());
+        for (Trade trade : uniqueTrades) {
             if (trade != null) {
                 trade.cancelTrade();
             }
@@ -230,7 +264,26 @@ public class TransactionService implements Runnable {
     }
 
     public boolean check(Player player) {
-        return PLAYER_TRADE.get(player) != null;
+        return player != null && PLAYER_TRADE.get(player) != null;
+    }
+
+    /** Runs one deduplicated update pass across active trades (once per Trade, not once per participant entry). */
+    public int tickActiveTradesOnce() {
+        Set<Trade> uniqueTrades = Collections.newSetFromMap(new IdentityHashMap<>());
+        uniqueTrades.addAll(PLAYER_TRADE.values());
+        int updated = 0;
+        for (Trade trade : uniqueTrades) {
+            if (trade == null) {
+                continue;
+            }
+            try {
+                trade.update();
+                updated++;
+            } catch (Exception e) {
+                Logger.logException(TransactionService.class, e, "Lỗi cập nhật giao dịch");
+            }
+        }
+        return updated;
     }
 
     @Override
@@ -238,12 +291,10 @@ public class TransactionService implements Runnable {
         while (!Maintenance.isRunning) {
             try {
                 long st = System.currentTimeMillis();
-                Set<Map.Entry<Player, Trade>> entrySet = PLAYER_TRADE.entrySet();
-                for (Map.Entry entry : entrySet) {
-                    ((Trade) entry.getValue()).update();
-                }
+                tickActiveTradesOnce();
                 Functions.sleep(Math.max(300 - (System.currentTimeMillis() - st), 10));
             } catch (Exception e) {
+                Logger.logException(TransactionService.class, e, "Lỗi vòng lặp TransactionService");
             }
         }
     }

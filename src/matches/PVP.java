@@ -27,7 +27,7 @@ public abstract class PVP implements IPVP {
         return true;
     }
 
-    protected synchronized boolean isFinished() {
+    public synchronized boolean isFinished() {
         return this.finished;
     }
 
@@ -41,10 +41,12 @@ public abstract class PVP implements IPVP {
         if (!this.prepareMatch()) {
             return false;
         }
+        if (!PVPManager.gI().tryAddPVP(this)) {
+            return false;
+        }
         this.p1.pvp = this;
         this.p2.pvp = this;
         this.lastTimeStart = System.currentTimeMillis();
-        PVPManager.gI().addPVP(this);
         this.start();
         return true;
     }

@@ -47,15 +47,11 @@ public class Zone {
     public int maxPlayer;
     public int shenronType = -1;
 
-    @Getter
+    private final Object membershipLock = new Object();
     private final List<Player> nonInteractiveNPCs; //npc
-    @Getter
     private final List<Player> humanoids; //player, boss, pet
-    @Getter
     private final List<Player> notBosses; //player, pet
-    @Getter
     private final List<Player> players; //player
-    @Getter
     private final List<Player> bosses; //boss
     private final List<Player> pets; //pet
 
@@ -85,7 +81,45 @@ public class Zone {
     public Player Npc;
 
     public boolean isFullPlayer() {
-        return this.players.size() >= this.maxPlayer;
+        synchronized (this.membershipLock) {
+            return this.players.size() >= this.maxPlayer;
+        }
+    }
+
+    public List<Player> getNonInteractiveNPCs() {
+        synchronized (this.membershipLock) {
+            return new ArrayList<>(this.nonInteractiveNPCs);
+        }
+    }
+
+    public List<Player> getHumanoids() {
+        synchronized (this.membershipLock) {
+            return new ArrayList<>(this.humanoids);
+        }
+    }
+
+    public List<Player> getNotBosses() {
+        synchronized (this.membershipLock) {
+            return new ArrayList<>(this.notBosses);
+        }
+    }
+
+    public List<Player> getPlayers() {
+        synchronized (this.membershipLock) {
+            return new ArrayList<>(this.players);
+        }
+    }
+
+    public List<Player> getBosses() {
+        synchronized (this.membershipLock) {
+            return new ArrayList<>(this.bosses);
+        }
+    }
+
+    public List<Player> getPets() {
+        synchronized (this.membershipLock) {
+            return new ArrayList<>(this.pets);
+        }
     }
 
     private void udMob() {
@@ -102,12 +136,9 @@ public class Zone {
     }
 
     private int udNonInteractiveNPC(PlayerUpdateCoordinator coordinator, long tickId) {
-        List<Player> snapshot;
-        synchronized (this.nonInteractiveNPCs) {
-            if (this.nonInteractiveNPCs.isEmpty()) {
-                return 0;
-            }
-            snapshot = new ArrayList<>(this.nonInteractiveNPCs);
+        List<Player> snapshot = getNonInteractiveNPCs();
+        if (snapshot.isEmpty()) {
+            return 0;
         }
         int updated = 0;
         try {
@@ -183,65 +214,71 @@ public class Zone {
     }
 
     public int getNumOfPlayers() {
-        return this.players.size();
+        synchronized (this.membershipLock) {
+            return this.players.size();
+        }
     }
 
     public int getNumOfBosses() {
-        return this.bosses.size();
+        synchronized (this.membershipLock) {
+            return this.bosses.size();
+        }
     }
 
     public boolean isBossCanJoin(Boss boss) {
-        for (Player b : this.bosses) {
-            if (b.id == boss.id) {
-                return false;
-            }
+        if (boss == null) {
+            return false;
         }
-        return true;
+        synchronized (this.membershipLock) {
+            for (Player b : this.bosses) {
+                if (b != null && b.id == boss.id) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     public void addPlayer(Player player) {
-        if (player != null) {
+        if (player == null) {
+            return;
+        }
+        synchronized (this.membershipLock) {
             if (!this.humanoids.contains(player)) {
                 this.humanoids.add(player);
             }
 
             if (player instanceof NonInteractiveNPC) {
-                synchronized (this.nonInteractiveNPCs) {
-                    if (!this.nonInteractiveNPCs.contains(player)) {
-                        this.nonInteractiveNPCs.add(player);
-                    }
+                if (!this.nonInteractiveNPCs.contains(player)) {
+                    this.nonInteractiveNPCs.add(player);
                 }
             }
 
             if (!player.isBoss && !player.isNewPet && !(player instanceof NonInteractiveNPC)) {
-                synchronized (this.notBosses) {
-                    if (!this.notBosses.contains(player)) {
-                        this.notBosses.add(player);
-                    }
+                if (!this.notBosses.contains(player)) {
+                    this.notBosses.add(player);
                 }
             }
 
-            if (!player.isBoss && !player.isNewPet && !player.isPet && !this.players.contains(player) && !(player instanceof NonInteractiveNPC)) {
-                this.players.add(player);
+            if (!player.isBoss && !player.isNewPet && !player.isPet && !(player instanceof NonInteractiveNPC)) {
+                if (!this.players.contains(player)) {
+                    this.players.add(player);
+                }
             }
 
-            if (player.isBoss) {
+            if (player.isBoss && !this.bosses.contains(player)) {
                 this.bosses.add(player);
             }
-            if (player.isPet || player.isNewPet) {
+            if ((player.isPet || player.isNewPet) && !this.pets.contains(player)) {
                 this.pets.add(player);
             }
-
         }
     }
 
     private int udPlayer(PlayerUpdateCoordinator coordinator, long tickId) {
-        List<Player> snapshot;
-        synchronized (this.notBosses) {
-            if (this.notBosses.isEmpty()) {
-                return 0;
-            }
-            snapshot = new ArrayList<>(this.notBosses);
+        List<Player> snapshot = getNotBosses();
+        if (snapshot.isEmpty()) {
+            return 0;
         }
         int updated = 0;
         for (int i = snapshot.size() - 1; i >= 0; i--) {
@@ -256,16 +293,17 @@ public class Zone {
     }
 
     public void removePlayer(Player player) {
-        synchronized (this.nonInteractiveNPCs) {
+        if (player == null) {
+            return;
+        }
+        synchronized (this.membershipLock) {
             this.nonInteractiveNPCs.remove(player);
-        }
-        this.humanoids.remove(player);
-        synchronized (this.notBosses) {
+            this.humanoids.remove(player);
             this.notBosses.remove(player);
+            this.players.remove(player);
+            this.bosses.remove(player);
+            this.pets.remove(player);
         }
-        this.players.remove(player);
-        this.bosses.remove(player);
-        this.pets.remove(player);
     }
 
     public ItemMap getItemMapByItemMapId(int itemId) {
@@ -317,21 +355,25 @@ public class Zone {
     }
 
     public Player getPlayerInMap(long idPlayer) {
-        for (Player pl : humanoids) {
-            if (pl != null && pl.id == idPlayer) {
-                return pl;
+        synchronized (this.membershipLock) {
+            for (Player pl : humanoids) {
+                if (pl != null && pl.id == idPlayer) {
+                    return pl;
+                }
             }
+            return null;
         }
-        return null;
     }
 
     public Player getPlayerInMapOffline(Player player, long idPlayer) {
-        for (Player pl : bosses) {
-            if (pl.id == idPlayer && pl instanceof TrainingBoss && ((TrainingBoss) pl).playerAtt.equals(player)) {
-                return pl;
+        synchronized (this.membershipLock) {
+            for (Player pl : bosses) {
+                if (pl != null && pl.id == idPlayer && pl instanceof TrainingBoss && ((TrainingBoss) pl).playerAtt.equals(player)) {
+                    return pl;
+                }
             }
+            return null;
         }
-        return null;
     }
 
     public void pickItem(Player player, int itemMapId) {
@@ -445,10 +487,8 @@ public class Zone {
     }
 
     public Player getRandomPlayerInMap() {
-        List<Player> plNotVoHinh = new ArrayList();
-
-        //Lỗi
-        for (Player pl : this.notBosses) {
+        List<Player> plNotVoHinh = new ArrayList<>();
+        for (Player pl : getNotBosses()) {
             if (pl != null && (pl.effectSkin == null || !pl.effectSkin.isVoHinh) && pl.maBuHold == null && !pl.isMabuHold) {
                 plNotVoHinh.add(pl);
             }
@@ -463,21 +503,22 @@ public class Zone {
 
     public void load_Me_To_Another(Player player) { //load thông tin người chơi cho những người chơi khác
         try {
-            if (player.zone != null) {
+            if (player != null && player.zone != null) {
+                List<Player> snapshot = getPlayers();
                 if (MapService.gI().isMapOffline(this.map.mapId)) {
                     //Load boss
                     if (player instanceof TrainingBoss || player instanceof NonInteractiveNPC) {
-                        for (int i = players.size() - 1; i >= 0; i--) {
-                            Player pl = players.get(i);
-                            if (!player.equals(pl) && (player instanceof NonInteractiveNPC || ((TrainingBoss) player).playerAtt.equals(pl))) {
+                        for (int i = snapshot.size() - 1; i >= 0; i--) {
+                            Player pl = snapshot.get(i);
+                            if (pl != null && !player.equals(pl) && (player instanceof NonInteractiveNPC || ((TrainingBoss) player).playerAtt.equals(pl))) {
                                 infoPlayer(pl, player);
                             }
                         }
                     }
                 } else {
-                    for (int i = players.size() - 1; i >= 0; i--) {
-                        Player pl = players.get(i);
-                        if (!player.equals(pl)) {
+                    for (int i = snapshot.size() - 1; i >= 0; i--) {
+                        Player pl = snapshot.get(i);
+                        if (pl != null && !player.equals(pl)) {
                             infoPlayer(pl, player);
                         }
                     }
@@ -490,18 +531,19 @@ public class Zone {
 
     public void load_Another_To_Me(Player player) { //load những player trong map và gửi cho player vào map
         try {
+            List<Player> snapshot = getHumanoids();
             if (MapService.gI().isMapOffline(this.map.mapId)) {
                 //Load boss
-                for (int i = this.humanoids.size() - 1; i >= 0; i--) {
-                    Player pl = this.humanoids.get(i);
+                for (int i = snapshot.size() - 1; i >= 0; i--) {
+                    Player pl = snapshot.get(i);
                     if (pl != null && (pl instanceof NonInteractiveNPC
                             || pl instanceof TrainingBoss && ((TrainingBoss) pl).playerAtt.equals(player))) {
                         infoPlayer(player, pl);
                     }
                 }
             } else {
-                for (int i = this.humanoids.size() - 1; i >= 0; i--) {
-                    Player pl = this.humanoids.get(i);
+                for (int i = snapshot.size() - 1; i >= 0; i--) {
+                    Player pl = snapshot.get(i);
                     if (pl != null && !player.equals(pl)) {
                         infoPlayer(player, pl);
                     }
@@ -514,17 +556,18 @@ public class Zone {
 
     public void loadBoss(Boss boss) {
         try {
+            List<Player> snapshot = getBosses();
             if (MapService.gI().isMapOffline(this.map.mapId)) {
                 //Load boss
-                for (Player pl : this.bosses) {
-                    if (!boss.equals(pl) && !pl.isPl() && !pl.isPet && !pl.isNewPet) {
+                for (Player pl : snapshot) {
+                    if (pl != null && !boss.equals(pl) && !pl.isPl() && !pl.isPet && !pl.isNewPet) {
                         infoPlayer(boss, pl);
                         infoPlayer(pl, boss);
                     }
                 }
             } else {
-                for (Player pl : this.bosses) {
-                    if (!boss.equals(pl)) {
+                for (Player pl : snapshot) {
+                    if (pl != null && !boss.equals(pl)) {
                         infoPlayer(boss, pl);
                         infoPlayer(pl, boss);
                     }
@@ -786,7 +829,10 @@ public class Zone {
     }
     public boolean isKhongCoTrongTaiTrongKhu() {
         boolean kovao = true;
-        for (Player pl : players) {
+        for (Player pl : getPlayers()) {
+            if (pl == null) {
+                continue;
+            }
             if (!pl.isPl()) {
                 kovao = false;
                 break;

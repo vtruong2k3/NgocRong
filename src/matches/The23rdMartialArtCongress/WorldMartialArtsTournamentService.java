@@ -53,7 +53,7 @@ public class WorldMartialArtsTournamentService extends ConstTournament {
 
     public static String sayText() {
         return WorldMartialArtsTournamentManager.gI().canReg
-                ? "Chào mừng bạn đến với đại hội võ thuật\nGiải " + tournamentNames[getTournament()] + " đang có " + WorldMartialArtsTournamentManager.gI().listReg.size() + " người đăng ký thi đấu"
+                ? "Chào mừng bạn đến với đại hội võ thuật\nGiải " + tournamentNames[getTournament()] + " đang có " + WorldMartialArtsTournamentManager.gI().getRegisteredCount() + " người đăng ký thi đấu"
                 : "Đã hết hạn đăng ký thi đấu, xin vui lòng chờ đến giải sau vào lúc " + getNextTournamentTime() + "h";
     }
 
@@ -133,15 +133,15 @@ public class WorldMartialArtsTournamentService extends ConstTournament {
     }
 
     public static boolean regCheck(Player player) {
-        return WorldMartialArtsTournamentManager.gI().listReg.contains(player.id);
+        return player != null && WorldMartialArtsTournamentManager.gI().isPlayerRegistered(player.id);
     }
 
     public static void dangky_huy(Npc npc, Player player) {
-        if (WorldMartialArtsTournamentManager.gI().listChamp.contains(player.name)) {
+        if (WorldMartialArtsTournamentManager.gI().isChampion(player.name)) {
             NpcService.gI().createTutorial(player, npc.tempId, npc.avartar, TEXT_DA_VO_DICH);
             return;
         }
-        if (!WorldMartialArtsTournamentManager.gI().listReg.contains(player.id)) {
+        if (!WorldMartialArtsTournamentManager.gI().isPlayerRegistered(player.id)) {
             int tour = getTournament();
             int gold = tournamentGolds[tour];
             int gem = tournamentGems[tour];
@@ -158,12 +158,13 @@ public class WorldMartialArtsTournamentService extends ConstTournament {
 
             // Nếu là giải Ngoại hạng thì không có giới hạn power
             if (tour == NGOAI_HANG) {
-                // Nếu giải Ngoại hạng thì bỏ qua kiểm tra power
+                if (!WorldMartialArtsTournamentManager.gI().tryRegisterPlayer(player.id)) {
+                    return;
+                }
                 NpcService.gI().createTutorial(player, npc.tempId, npc.avartar, ConstTournament.TEXT_DANG_KY_THANH_CONG.replaceAll("%1", TimeUtil.getCurrHour() + "").replaceAll("%2", TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin()));
                 player.inventory.gold -= gold;
                 player.inventory.subGem(gem);
                 Service.gI().sendMoney(player);
-                WorldMartialArtsTournamentManager.gI().listReg.add(player.id);
                 return;
             }
 
@@ -200,15 +201,17 @@ public class WorldMartialArtsTournamentService extends ConstTournament {
                 }
             }
 
-            // Cập nhật tài nguyên và đăng ký giải đấu
+            // Đăng ký nguyên tử trước khi trừ phí để tránh bấm đúp mất tiền hai lần
+            if (!WorldMartialArtsTournamentManager.gI().tryRegisterPlayer(player.id)) {
+                return;
+            }
             player.inventory.gold -= gold;
             player.inventory.subGem(gem);
             Service.gI().sendMoney(player);
-            WorldMartialArtsTournamentManager.gI().listReg.add(player.id);
             NpcService.gI().createTutorial(player, npc.tempId, npc.avartar, ConstTournament.TEXT_DANG_KY_THANH_CONG.replaceAll("%1", TimeUtil.getCurrHour() + "").replaceAll("%2", TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin()));
         } else {
             // Hủy đăng ký
-            WorldMartialArtsTournamentManager.gI().listReg.remove(player.id);
+            WorldMartialArtsTournamentManager.gI().unregisterPlayer(player.id);
             NpcService.gI().createTutorial(player, npc.tempId, npc.avartar, ConstTournament.TEXT_HUY_DANG_KY);
         }
     }

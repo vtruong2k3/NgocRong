@@ -119,14 +119,39 @@ public class BossManager implements Runnable {
         this.bosses = new ArrayList<>();
     }
 
+    protected final Object bossLock = new Object();
     protected final List<Boss> bosses;
 
     public void addBoss(Boss boss) {
-        this.bosses.add(boss);
+        if (boss == null) {
+            return;
+        }
+        synchronized (this.bossLock) {
+            if (!this.bosses.contains(boss)) {
+                this.bosses.add(boss);
+            }
+        }
     }
 
     public void removeBoss(Boss boss) {
-        this.bosses.remove(boss);
+        if (boss == null) {
+            return;
+        }
+        synchronized (this.bossLock) {
+            this.bosses.remove(boss);
+        }
+    }
+
+    public List<Boss> getBossesSnapshot() {
+        synchronized (this.bossLock) {
+            return new ArrayList<>(this.bosses);
+        }
+    }
+
+    public int getBossCount() {
+        synchronized (this.bossLock) {
+            return this.bosses.size();
+        }
     }
 //O DCM
 
@@ -353,34 +378,42 @@ public class BossManager implements Runnable {
     }
 
     public Boss getBoss(int id) {
-        try {
-            Boss boss = this.bosses.get(id);
-            if (boss != null) {
-                return boss;
+        synchronized (this.bossLock) {
+            if (id >= 0 && id < this.bosses.size()) {
+                return this.bosses.get(id);
             }
-        } catch (Exception e) {
         }
         return null;
     }
 
     public void showListBoss(Player player) {
-        if (!player.isAdmin()) {
+        if (player == null || !player.isAdmin()) {
             return;
         }
         player.idMark.setMenuType(3);
-        Message msg;
+        Message msg = null;
         try {
+            List<Boss> snapshot = getBossesSnapshot();
+            List<Integer> matchingIndices = new ArrayList<>();
+            for (int i = 0; i < snapshot.size(); i++) {
+                Boss boss = snapshot.get(i);
+                if (boss == null || boss.data == null || boss.data.length == 0 || boss.data[0].getMapJoin() == null || boss.data[0].getMapJoin().length == 0) {
+                    continue;
+                }
+                int mapJoin = boss.data[0].getMapJoin()[0];
+                if (MapService.gI().isMapBossFinal(mapJoin) || MapService.gI().isMapYardart(mapJoin) || MapService.gI().isMapHuyDiet(mapJoin) || MapService.gI().isMapMaBu(mapJoin) || MapService.gI().isMapBlackBallWar(mapJoin)) {
+                    continue;
+                }
+                matchingIndices.add(i);
+            }
             msg = new Message(-96);
             msg.writer().writeByte(0);
             msg.writer().writeUTF("Boss");
-            msg.writer().writeByte((int) bosses.stream().filter(boss -> !MapService.gI().isMapBossFinal(boss.data[0].getMapJoin()[0]) && !MapService.gI().isMapHuyDiet(boss.data[0].getMapJoin()[0]) && !MapService.gI().isMapYardart(boss.data[0].getMapJoin()[0]) && !MapService.gI().isMapMaBu(boss.data[0].getMapJoin()[0]) && !MapService.gI().isMapBlackBallWar(boss.data[0].getMapJoin()[0])).count());
-            for (int i = 0; i < bosses.size(); i++) {
-                Boss boss = this.bosses.get(i);
-                if (MapService.gI().isMapBossFinal(boss.data[0].getMapJoin()[0]) || MapService.gI().isMapYardart(boss.data[0].getMapJoin()[0]) || MapService.gI().isMapHuyDiet(boss.data[0].getMapJoin()[0]) || MapService.gI().isMapMaBu(boss.data[0].getMapJoin()[0]) || MapService.gI().isMapBlackBallWar(boss.data[0].getMapJoin()[0])) {
-                    continue;
-                }
-                msg.writer().writeInt(i);
-                msg.writer().writeInt(i);
+            msg.writer().writeByte(matchingIndices.size());
+            for (int idx : matchingIndices) {
+                Boss boss = snapshot.get(idx);
+                msg.writer().writeInt(idx);
+                msg.writer().writeInt(idx);
                 msg.writer().writeShort(boss.data[0].getOutfit()[0]);
                 if (player.getSession().version >= 214) {
                     msg.writer().writeShort(-1);
@@ -397,25 +430,78 @@ public class BossManager implements Runnable {
                 }
             }
             player.sendMessage(msg);
-            msg.cleanup();
         } catch (Exception e) {
+            Logger.logException(BossManager.class, e, "Lỗi hiển thị danh sách boss");
+        } finally {
+            if (msg != null) {
+                msg.cleanup();
+            }
         }
     }
 
     public Boss getBossById(int bossId) {
-        return this.bosses.stream().filter(boss -> boss.id == bossId && !boss.isDie()).findFirst().orElse(null);
+        for (Boss boss : getBossesSnapshot()) {
+            if (boss != null && boss.id == bossId && !boss.isDie()) {
+                return boss;
+            }
+        }
+        return null;
     }
 
     public boolean checkBosses(Zone zone, int BossID) {
-        return this.bosses.stream().filter(boss -> boss.id == BossID && boss.zone != null && boss.zone.equals(zone) && !boss.isDie()).findFirst().orElse(null) != null;
+        if (zone == null) {
+            return false;
+        }
+        for (Boss boss : getBossesSnapshot()) {
+            if (boss != null && boss.id == BossID && boss.zone != null && boss.zone.equals(zone) && !boss.isDie()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Player findBossClone(Player player) {
-        return player.zone.getBosses().stream().filter(boss -> boss.id < -100_000_000 && !boss.isDie()).findFirst().orElse(null);
+        if (player == null || player.zone == null) {
+            return null;
+        }
+        return player.zone.getBosses().stream().filter(boss -> boss != null && boss.id < -100_000_000 && !boss.isDie()).findFirst().orElse(null);
     }
 
     public Boss getBossById(int bossId, int mapId, int zoneId) {
-        return this.bosses.stream().filter(boss -> boss.id == bossId && boss.zone != null && boss.zone.map.mapId == mapId && boss.zone.zoneId == zoneId && !boss.isDie()).findFirst().orElse(null);
+        for (Boss boss : getBossesSnapshot()) {
+            if (boss != null && boss.id == bossId && boss.zone != null && boss.zone.map != null
+                    && boss.zone.map.mapId == mapId && boss.zone.zoneId == zoneId && !boss.isDie()) {
+                return boss;
+            }
+        }
+        return null;
+    }
+
+    protected final void runManagedBossLoop() {
+        while (!Maintenance.isRunning) {
+            try {
+                long st = System.currentTimeMillis();
+                List<Boss> snapshot = getBossesSnapshot();
+                for (int i = snapshot.size() - 1; i >= 0; i--) {
+                    Boss boss = snapshot.get(i);
+                    if (boss == null) {
+                        continue;
+                    }
+                    try {
+                        boss.update();
+                    } catch (Exception e) {
+                        Logger.logException(getClass(), e, "Lỗi cập nhật boss " + boss.id);
+                        try {
+                            removeBoss(boss);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                Functions.sleep(Math.max(150 - (System.currentTimeMillis() - st), 10));
+            } catch (Exception e) {
+                Logger.logException(getClass(), e, "Lỗi vòng lặp BossManager");
+            }
+        }
     }
 
     @Override
@@ -426,8 +512,10 @@ public class BossManager implements Runnable {
         while (ServerManager.isRunning) {
             long st = System.currentTimeMillis();
             try {
-                for (Boss boss : this.bosses) {
-                    boss.update();
+                for (Boss boss : getBossesSnapshot()) {
+                    if (boss != null) {
+                        boss.update();
+                    }
                 }
             } catch (Exception e) {
                 long now = System.currentTimeMillis();

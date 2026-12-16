@@ -5,8 +5,8 @@ package services.shenron;
  * @Description: Ngọc Rồng Kiwi - Máy Chủ Chuẩn Teamobi 2025
  * @Group Zalo: https://zalo.me/g/toiyeuvietnam2025
  */
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.ArrayList;
 import item.Item;
 import consts.ConstNpc;
@@ -71,8 +71,13 @@ public class SummonDragon {
     public static final String[] SHENRON_3_STARS_BlackGokuHES
             = new String[]{"Giàu có\n+200\nNgọc", "+2 Tr\nSức mạnh\nvà tiềm năng", "Giàu có\n+20 Tr\nVàng"};
     //--------------------------------------------------------------------------
+    public static final long SELECTION_TTL_MS = 600_000L;
+
+    private record DragonStarSelection(byte star, long updatedAtMs) {
+    }
+
     private static SummonDragon instance;
-    private final Map pl_dragonStar;
+    private final ConcurrentHashMap<Long, DragonStarSelection> pl_dragonStar;
     private long lastTimeShenronAppeared;
     private long lastTimeShenronWait;
     private final int timeResummonShenron = 600000;
@@ -95,7 +100,7 @@ public class SummonDragon {
     }
 
     private SummonDragon(boolean startWatcher) {
-        this.pl_dragonStar = new HashMap<>();
+        this.pl_dragonStar = new ConcurrentHashMap<>();
         if (startWatcher) {
             this.update = new Thread(() -> {
                 while (active && !Maintenance.isRunning) {
@@ -145,7 +150,57 @@ public class SummonDragon {
         this.isShenronAppear = true;
         this.mapShenronAppear = player != null ? player.zone : null;
         if (player != null) {
-            this.pl_dragonStar.put(player, star);
+            putDragonStar(player.id, star);
+        }
+    }
+
+    private void putDragonStar(long playerId, byte star) {
+        pruneExpiredSelections(System.currentTimeMillis());
+        this.pl_dragonStar.put(playerId, new DragonStarSelection(star, System.currentTimeMillis()));
+    }
+
+    private Byte getDragonStar(long playerId) {
+        DragonStarSelection sel = this.pl_dragonStar.get(playerId);
+        if (sel == null) {
+            return null;
+        }
+        if (System.currentTimeMillis() - sel.updatedAtMs() >= SELECTION_TTL_MS && !this.isShenronAppear) {
+            this.pl_dragonStar.remove(playerId, sel);
+            return null;
+        }
+        return sel.star();
+    }
+
+    public void clearPlayerSelection(long playerId) {
+        if (playerId >= 0) {
+            this.pl_dragonStar.remove(playerId);
+        }
+    }
+
+    public static void clearSelectionOnDisconnect(long playerId) {
+        SummonDragon current = instance;
+        if (current != null) {
+            current.clearPlayerSelection(playerId);
+        }
+    }
+
+    public int getTrackedSelectionsCount() {
+        return this.pl_dragonStar.size();
+    }
+
+    public Byte getPlayerSelectionForTest(long playerId) {
+        return getDragonStar(playerId);
+    }
+
+    private void pruneExpiredSelections(long nowMs) {
+        if (this.isShenronAppear) {
+            return;
+        }
+        for (Map.Entry<Long, DragonStarSelection> entry : this.pl_dragonStar.entrySet()) {
+            DragonStarSelection sel = entry.getValue();
+            if (sel != null && nowMs - sel.updatedAtMs() >= SELECTION_TTL_MS) {
+                this.pl_dragonStar.remove(entry.getKey(), sel);
+            }
         }
     }
 
@@ -172,13 +227,24 @@ public class SummonDragon {
     }
 
     public void openMenuSummonShenron(Player pl, byte dragonBallStar) {
-        this.pl_dragonStar.put(pl, dragonBallStar);
+        if (pl == null) {
+            return;
+        }
+        putDragonStar(pl.id, dragonBallStar);
         NpcService.gI().createMenuConMeo(pl, ConstNpc.SUMMON_SHENRON, -1, "Bạn muốn gọi rồng thần ?",
                 "Hướng\ndẫn thêm\n(mới)", "Gọi\nRồng Thần\n" + dragonBallStar + " Sao");
     }
 
     public void summonShenron(Player pl) {
+        if (pl == null || pl.zone == null) {
+            return;
+        }
         if (pl.zone.map.mapId == 0 || pl.zone.map.mapId == 7 || pl.zone.map.mapId == 14) {
+            Byte selectedStar = getDragonStar(pl.id);
+            if (selectedStar == null) {
+                Service.gI().sendThongBao(pl, "Không tìm thấy thông tin ngọc rồng đã chọn");
+                return;
+            }
             if (checkShenronBall(pl)) {
                 if (isShenronAppear) {
                     Service.gI().sendThongBao(pl, "Không thể thực hiện");
@@ -190,7 +256,7 @@ public class SummonDragon {
                     playerSummonShenron = pl;
                     playerSummonShenronId = (int) pl.id;
                     mapShenronAppear = pl.zone;
-                    byte dragonStar = (byte) pl_dragonStar.get(playerSummonShenron);
+                    byte dragonStar = selectedStar;
                     int begin = NGOC_RONG_1_SAO;
                     switch (dragonStar) {
                         case 2:
@@ -226,13 +292,9 @@ public class SummonDragon {
     }
 
     private void sendBlackGokuhesShenron(Player pl) {
-        byte dragonStar;
-        try {
-            dragonStar = (byte) pl_dragonStar.get(pl);
-            this.shenronStar = dragonStar;
-        } catch (Exception e) {
-            dragonStar = this.shenronStar;
-        }
+        Byte selectedStar = pl != null ? getDragonStar(pl.id) : null;
+        byte dragonStar = selectedStar != null ? selectedStar : this.shenronStar;
+        this.shenronStar = dragonStar;
         switch (dragonStar) {
             case 1:
                 NpcService.gI().createMenuRongThieng(pl, ConstNpc.SHENRON_1_1, SHENRON_SAY, SHENRON_1_STAR_WISHES_1);
@@ -270,7 +332,11 @@ public class SummonDragon {
     }
 
     private boolean checkShenronBall(Player pl) {
-        byte dragonStar = (byte) this.pl_dragonStar.get(pl);
+        Byte selectedStar = pl != null ? getDragonStar(pl.id) : null;
+        if (selectedStar == null) {
+            return false;
+        }
+        byte dragonStar = selectedStar;
         if (dragonStar == 1) {
             if (!InventoryService.gI().isExistItemBag(pl, NGOC_RONG_2_SAO)) {
                 Service.gI().sendThongBao(pl, "Bạn còn thiếu 1 viên ngọc rồng 2 sao");
@@ -589,10 +655,16 @@ public class SummonDragon {
     }
 
     public void shenronLeave(Player pl, byte type) {
-        if (type == WISHED) {
-            NpcService.gI().createTutorial(pl, 0, "Điều ước của ngươi đã trở thành sự thật\nHẹn gặp ngươi lần sau, ta đi ngủ đây, bái bai");
-        } else {
-            NpcService.gI().createMenuRongThieng(pl, ConstNpc.IGNORE_MENU, "Ta buồn ngủ quá rồi\nHẹn gặp ngươi lần sau, ta đi đây, bái bai");
+        if (pl != null) {
+            if (type == WISHED) {
+                NpcService.gI().createTutorial(pl, 0, "Điều ước của ngươi đã trở thành sự thật\nHẹn gặp ngươi lần sau, ta đi ngủ đây, bái bai");
+            } else {
+                NpcService.gI().createMenuRongThieng(pl, ConstNpc.IGNORE_MENU, "Ta buồn ngủ quá rồi\nHẹn gặp ngươi lần sau, ta đi đây, bái bai");
+            }
+            clearPlayerSelection(pl.id);
+        }
+        if (this.playerSummonShenronId >= 0) {
+            clearPlayerSelection(this.playerSummonShenronId);
         }
         activeShenron(pl, false, SummonDragon.DRAGON_SHENRON);
         this.isShenronAppear = false;
@@ -603,6 +675,7 @@ public class SummonDragon {
         this.shenronStar = -1;
         this.mapShenronAppear = null;
         lastTimeShenronAppeared = System.currentTimeMillis();
+        pruneExpiredSelections(lastTimeShenronAppeared);
     }
 
 }

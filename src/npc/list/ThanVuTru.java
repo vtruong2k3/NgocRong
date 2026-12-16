@@ -4,7 +4,7 @@ import consts.ConstNpc;
 import services.dungeon.SnakeWayService;
 import services.dungeon.TrainingService;
 import npc.Npc;
-import static npc.NpcFactory.PLAYERID_OBJECT;
+import npc.NpcFactory;
 import player.Player;
 import map.Service.NpcService;
 import map.Service.ChangeMapService;
@@ -165,9 +165,13 @@ public class ThanVuTru extends Npc {
                 } else if (player.idMark.getIndexMenu() == 3) {
                     if (select == 0) {
                         if (player.clan.ConDuongRanDoc != null) {
+                            NpcFactory.clearMenuObject(player.id);
                             SnakeWayService.gI().openConDuongRanDoc(player, (byte) 0);
                         } else {
-                            SnakeWayService.gI().openConDuongRanDoc(player, Byte.parseByte(String.valueOf(PLAYERID_OBJECT.get(player.id))));
+                            Object levelObj = NpcFactory.consumeMenuObject(player);
+                            if (levelObj != null) {
+                                SnakeWayService.gI().openConDuongRanDoc(player, Byte.parseByte(String.valueOf(levelObj)));
+                            }
                         }
                     }
                 }

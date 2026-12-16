@@ -24,7 +24,9 @@ import network.Message;
 import item.Item;
 import services.EffectSkillService;
 import player.Service.PlayerService;
+import npc.NpcFactory;
 import services.TaskService;
+import services.func.Input;
 import utils.Logger;
 import utils.TimeUtil;
 
@@ -782,6 +784,8 @@ public class ChangeMapService {
                 player.idMark.setNpcChose(null);
                 player.idMark.setIndexMenu(ConstNpc.IGNORE_MENU);
             }
+            NpcFactory.clearMenuObject(player.id);
+            Input.clearMenuObject(player.id);
             player.zone.removePlayer(player);
             if (!MapService.gI().isMapOffline(player.zone.map.mapId)) {
                 Message msg = null;

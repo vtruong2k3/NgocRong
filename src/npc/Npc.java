@@ -75,7 +75,7 @@ public abstract class Npc implements IAtionNpc {
     }
 
     public void createOtherMenu(Player player, int indexMenu, String npcSay, String[] menuSelect, Object object) {
-        NpcFactory.PLAYERID_OBJECT.put(player.id, object);
+        NpcFactory.putMenuObject(player, object);
         Message msg;
         try {
             player.idMark.setIndexMenu(indexMenu);

@@ -96,10 +96,90 @@ import java.util.List;
 import npc.list.ToriBot;
 import services.shenron.SummonDragon;
 import services.shenron.SummonDragonNamek;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class NpcFactory {
 
-    public static final java.util.Map<Long, Object> PLAYERID_OBJECT = new HashMap<>();
+    public static final long MENU_CONTEXT_TTL_MS = 120_000L;
+    public static final java.util.Map<Long, Object> PLAYERID_OBJECT = new ConcurrentHashMap<>();
+
+    private record MenuContextMeta(int sessionToken, long expiresAtMs) {
+    }
+
+    private static final ConcurrentHashMap<Long, MenuContextMeta> MENU_CONTEXT_META = new ConcurrentHashMap<>();
+
+    private static int sessionTokenOf(Player player) {
+        if (player == null || player.getSession() == null) {
+            return 0;
+        }
+        return System.identityHashCode(player.getSession());
+    }
+
+    public static void putMenuObject(Player player, Object object) {
+        putMenuObject(player, object, MENU_CONTEXT_TTL_MS);
+    }
+
+    public static void putMenuObject(Player player, Object object, long ttlMs) {
+        if (player == null) {
+            return;
+        }
+        if (PLAYERID_OBJECT.size() > 64) {
+            pruneExpiredMenuObjects(System.currentTimeMillis());
+        }
+        if (object == null) {
+            clearMenuObject(player.id);
+            return;
+        }
+        long effectiveTtl = ttlMs > 0 ? ttlMs : MENU_CONTEXT_TTL_MS;
+        long expiresAt = System.currentTimeMillis() + effectiveTtl;
+        PLAYERID_OBJECT.put(player.id, object);
+        MENU_CONTEXT_META.put(player.id, new MenuContextMeta(sessionTokenOf(player), expiresAt));
+    }
+
+    public static Object getMenuObject(Player player) {
+        if (player == null) {
+            return null;
+        }
+        MenuContextMeta meta = MENU_CONTEXT_META.get(player.id);
+        if (meta != null) {
+            long now = System.currentTimeMillis();
+            int currentSession = sessionTokenOf(player);
+            boolean sessionMismatch = meta.sessionToken() != 0 && currentSession != 0 && meta.sessionToken() != currentSession;
+            if (now >= meta.expiresAtMs() || sessionMismatch) {
+                clearMenuObject(player.id);
+                return null;
+            }
+        }
+        return PLAYERID_OBJECT.get(player.id);
+    }
+
+    public static Object consumeMenuObject(Player player) {
+        if (player == null) {
+            return null;
+        }
+        Object obj = getMenuObject(player);
+        clearMenuObject(player.id);
+        return obj;
+    }
+
+    public static void clearMenuObject(long playerId) {
+        PLAYERID_OBJECT.remove(playerId);
+        MENU_CONTEXT_META.remove(playerId);
+    }
+
+    public static int pruneExpiredMenuObjects(long nowMs) {
+        int removed = 0;
+        for (java.util.Map.Entry<Long, MenuContextMeta> entry : MENU_CONTEXT_META.entrySet()) {
+            MenuContextMeta meta = entry.getValue();
+            if (meta != null && nowMs >= meta.expiresAtMs()) {
+                if (MENU_CONTEXT_META.remove(entry.getKey(), meta)) {
+                    PLAYERID_OBJECT.remove(entry.getKey());
+                    removed++;
+                }
+            }
+        }
+        return removed;
+    }
 
     public static Npc createNPC(int mapId, int status, int cx, int cy, int tempId) {
         int avatar = Manager.NPC_TEMPLATES.get(tempId).avatar;
@@ -246,6 +326,7 @@ public class NpcFactory {
             public void confirmMenu(Player player, int select) {
                 switch (player.idMark.getIndexMenu()) {
                     case ConstNpc.IGNORE_MENU:
+                        clearMenuObject(player.id);
                         break;
                     case ConstNpc.SHOW_SHENRON_NAMEK_CONFIRM:
                         SummonDragonNamek.gI().showConfirmShenron(player, player.idMark.getIndexMenu(), (byte) select);
@@ -300,7 +381,7 @@ public class NpcFactory {
             public void confirmMenu(Player player, int select) {
                 switch (player.idMark.getIndexMenu()) {
                     case ConstNpc.IGNORE_MENU -> {
-                        // Không làm gì
+                        clearMenuObject(player.id);
                     }
 
                     case ConstNpc.SUMMON_SHENRON_EVENT -> {
@@ -315,14 +396,12 @@ public class NpcFactory {
                         PVPService.gI().sendInvitePVP(player, (byte) select);
                     }
                     case ConstNpc.MAKE_FRIEND -> {
-                        if (select == 0) {
-                            Object playerId = PLAYERID_OBJECT.get(player.id);
-                            if (playerId != null) {
-                                try {
-                                    FriendAndEnemyService.gI().acceptMakeFriend(player,
-                                            Integer.parseInt(String.valueOf(playerId)));
-                                } catch (NumberFormatException e) {
-                                }
+                        Object playerId = consumeMenuObject(player);
+                        if (select == 0 && playerId != null) {
+                            try {
+                                FriendAndEnemyService.gI().acceptMakeFriend(player,
+                                        Integer.parseInt(String.valueOf(playerId)));
+                            } catch (NumberFormatException e) {
                             }
                         }
                     }
@@ -388,17 +467,19 @@ public class NpcFactory {
                         }
                     }
                     case ConstNpc.CONFIRM_NHUONG_PC -> {
-                        if (select == 0) {
-                            ClanService.gI().phongPc(player, (int) PLAYERID_OBJECT.get(player.id));
+                        Object memberObj = consumeMenuObject(player);
+                        if (select == 0 && memberObj instanceof Number memberId) {
+                            ClanService.gI().phongPc(player, memberId.intValue());
                         }
                     }
 
                     case ConstNpc.BAN_PLAYER -> {
+                        Object targetObj = consumeMenuObject(player);
                         if (!player.isAdmin()) {
                             Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                             break;
                         }
-                        Player target = (Player) PLAYERID_OBJECT.get(player.id);
+                        Player target = targetObj instanceof Player p ? p : null;
                         if (select == 0 && target != null && PlayerService.gI().banPlayer(player, target)) {
                             Service.gI().sendThongBao(player, "Ban người chơi " + target.name + " thành công");
                         } else if (select == 0) {
@@ -406,19 +487,17 @@ public class NpcFactory {
                         }
                     }
                     case ConstNpc.BUFF_PET -> {
+                        Object targetObj = consumeMenuObject(player);
                         if (!player.isAdmin()) {
                             Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                             break;
                         }
-                        if (select == 0) {
-                            Object targetObj = PLAYERID_OBJECT.remove(player.id);
-                            if (targetObj instanceof Player pl) {
-                                PetService.gI().grantPetToTargetForAdmin(player, pl, (byte) 0);
-                            }
+                        if (select == 0 && targetObj instanceof Player pl) {
+                            PetService.gI().grantPetToTargetForAdmin(player, pl, (byte) 0);
                         }
                     }
                     case ConstNpc.MENU_ADMIN_TARGET_PET -> {
-                        Object targetObj = PLAYERID_OBJECT.remove(player.id);
+                        Object targetObj = consumeMenuObject(player);
                         if (!player.isAdmin()) {
                             Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                             break;
@@ -434,7 +513,7 @@ public class NpcFactory {
                         }
                     }
                     case ConstNpc.OTT -> {
-                        Object targetObj = PLAYERID_OBJECT.remove(player.id);
+                        Object targetObj = consumeMenuObject(player);
                         if (select >= 0 && select < 3) {
                             if (!(targetObj instanceof Player pl) || pl.equals(player) || pl.zone == null || !pl.zone.equals(player.zone)) {
                                 Service.gI().sendThongBao(player, "Đối thủ không có ở gần");
@@ -461,7 +540,7 @@ public class NpcFactory {
                         }
                     }
                     case ConstNpc.OTT_ACCEPT -> {
-                        Object challengerObj = PLAYERID_OBJECT.remove(player.id);
+                        Object challengerObj = consumeMenuObject(player);
                         if (!(challengerObj instanceof Player pl) || pl.equals(player)) {
                             return;
                         }
@@ -516,13 +595,14 @@ public class NpcFactory {
                         }
                     }
                     case ConstNpc.SUB_MENU -> {
-                        Player pl = (Player) PLAYERID_OBJECT.get(player.id);
-                        switch (select) {
-                            case 0 ->
-                                SubMenuService.gI().controller(player, (int) pl.id, SubMenuService.OTT);
-                            case 1 ->
-                                SubMenuService.gI().controller(player, (int) pl.id, SubMenuService.CUU_SAT);
-
+                        Object subTarget = consumeMenuObject(player);
+                        if (subTarget instanceof Player pl) {
+                            switch (select) {
+                                case 0 ->
+                                    SubMenuService.gI().controller(player, (int) pl.id, SubMenuService.OTT);
+                                case 1 ->
+                                    SubMenuService.gI().controller(player, (int) pl.id, SubMenuService.CUU_SAT);
+                            }
                         }
                     }
 
@@ -693,12 +773,12 @@ public class NpcFactory {
                     }
 
                     case ConstNpc.MENU_FIND_PLAYER -> {
+                        Object findObj = consumeMenuObject(player);
                         if (!player.isAdmin()) {
                             Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                             break;
                         }
-                        Player p = (Player) PLAYERID_OBJECT.get(player.id);
-                        if (p != null) {
+                        if (findObj instanceof Player p) {
                             switch (select) {
                                 case 0 -> {
                                     if (p.zone != null) {
@@ -719,8 +799,11 @@ public class NpcFactory {
                                 }
                                 case 4 -> {
                                     Service.gI().sendThongBao(player, "Kik người chơi " + p.name + " thành công");
-                                    Client.gI().getPlayers().remove(p);
-                                    Client.gI().kickSession(p.getSession());
+                                    if (p.getSession() != null) {
+                                        Client.gI().kickSession(p.getSession());
+                                    } else {
+                                        Client.gI().removePlayer(p);
+                                    }
                                 }
                                 case 5 ->
                                     openAdminTargetPetMenu(player, p);

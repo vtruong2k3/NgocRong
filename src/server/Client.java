@@ -1,8 +1,8 @@
 package server;
 import data.BlackGokuManager;
 import database.PlayerDAO;
-import lombok.Getter;
 import map.ItemMap;
+import npc.NpcFactory;
 import player.Player;
 import network.SessionManager;
 import interfaces.ISession;
@@ -10,6 +10,7 @@ import network.MySession;
 import services.Service;
 import map.Service.ChangeMapService;
 import services.shenron.SummonDragon;
+import services.func.Input;
 import services.func.TransactionService;
 import services.dungeon.NgocRongNamecService;
 import utils.Functions;
@@ -17,6 +18,7 @@ import utils.Logger;
 
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,14 +30,25 @@ public class Client implements Runnable {
 
     private static Client instance;
 
+    private final Object indexLock = new Object();
     private final Map<Long, Player> players_id = new HashMap<>();
     private final Map<Integer, Player> players_userId = new HashMap<>();
     private final Map<String, Player> players_name = new HashMap<>();
-    @Getter
     private final List<Player> players = new ArrayList<>();
 
     private Client() {
-        Executors.newSingleThreadExecutor().submit(this, "Update Client");
+        this(true);
+    }
+
+    private Client(boolean startUpdater) {
+        if (startUpdater) {
+            Executors.newSingleThreadExecutor().submit(this, "Update Client");
+        }
+    }
+
+    /** Creates an unstarted isolated Client registry for unit/concurrency tests. */
+    public static Client createIsolatedForTest() {
+        return new Client(false);
     }
 
     public static Client gI() {
@@ -46,25 +59,82 @@ public class Client implements Runnable {
     }
 
     public void put(Player player) {
-        if (!players_id.containsKey(player.id)) {
-            this.players_id.put(player.id, player);
+        if (player == null) {
+            return;
         }
-        if (!players_name.containsValue(player)) {
-            this.players_name.put(player.name, player);
-        }
-        if (player.getSession() != null && !players_userId.containsValue(player)) {
-            this.players_userId.put(player.getSession().userId, player);
-        }
-        synchronized (this.players) {
-            if (!players.contains(player)) {
+        synchronized (this.indexLock) {
+            Player existingById = this.players_id.put(player.id, player);
+            if (existingById != null && existingById != player) {
+                this.players.remove(existingById);
+                if (existingById.name != null) {
+                    this.players_name.remove(existingById.name, existingById);
+                }
+            }
+            if (player.name != null) {
+                this.players_name.entrySet().removeIf(e -> e.getValue() == player && !player.name.equals(e.getKey()));
+                this.players_name.put(player.name, player);
+            }
+            MySession session = player.getSession();
+            if (session != null) {
+                this.players_userId.entrySet().removeIf(e -> e.getValue() == player && e.getKey() != session.userId);
+                this.players_userId.put(session.userId, player);
+            }
+            if (!this.players.contains(player)) {
                 this.players.add(player);
             }
         }
     }
 
+    public void refreshPlayerName(Player player, String oldName, String newName) {
+        if (player == null) {
+            return;
+        }
+        synchronized (this.indexLock) {
+            if (oldName != null && !oldName.equals(newName)) {
+                this.players_name.remove(oldName, player);
+            }
+            if (newName != null) {
+                this.players_name.put(newName, player);
+            }
+        }
+    }
+
+    public void removeIndexEntries(Player player) {
+        if (player == null) {
+            return;
+        }
+        synchronized (this.indexLock) {
+            this.players_id.remove(player.id, player);
+            Player mappedById = this.players_id.get(player.id);
+            if (mappedById == null || mappedById == player) {
+                this.players_id.remove(player.id);
+            }
+            if (player.name != null) {
+                this.players_name.remove(player.name, player);
+            }
+            this.players_name.values().removeIf(p -> p == player || p.id == player.id);
+            MySession session = player.getSession();
+            if (session != null) {
+                this.players_userId.remove(session.userId, player);
+            }
+            this.players_userId.values().removeIf(p -> p == player || p.id == player.id);
+            this.players.removeIf(p -> p == player || p.id == player.id);
+        }
+    }
+
+    public List<Player> getPlayers() {
+        return Collections.unmodifiableList(getPlayersSnapshot());
+    }
+
     public List<Player> getPlayersSnapshot() {
-        synchronized (this.players) {
+        synchronized (this.indexLock) {
             return new ArrayList<>(this.players);
+        }
+    }
+
+    public void removePlayer(Player player) {
+        if (player != null) {
+            removeAndReport(player);
         }
     }
 
@@ -95,16 +165,15 @@ public class Client implements Runnable {
     }
 
     private boolean removeAndReport(Player player) {
-        this.players_id.remove(player.id);
-        this.players_name.remove(player.name);
-        if (player.getSession() != null) {
-            this.players_userId.remove(player.getSession().userId);
+        if (player == null) {
+            return true;
         }
-        synchronized (this.players) {
-            this.players.remove(player);
-        }
+        this.removeIndexEntries(player);
         player.stopManagedUpdates();
         PlayerUpdateCoordinator.DEFAULT.unregisterPlayer(player.id);
+        NpcFactory.clearMenuObject(player.id);
+        Input.clearMenuObject(player.id);
+        SummonDragon.clearSelectionOnDisconnect(player.id);
         if (!player.beforeDispose) {
             player.beforeDispose = true;
             if (player.zone != null && player.zone.map != null) {
@@ -160,15 +229,24 @@ public class Client implements Runnable {
     }
 
     public Player getPlayer(long playerId) {
-        return this.players_id.get(playerId);
+        synchronized (this.indexLock) {
+            return this.players_id.get(playerId);
+        }
     }
 
     public Player getPlayerByUser(int userId) {
-        return this.players_userId.get(userId);
+        synchronized (this.indexLock) {
+            return this.players_userId.get(userId);
+        }
     }
 
     public Player getPlayer(String name) {
-        return this.players_name.get(name);
+        if (name == null) {
+            return null;
+        }
+        synchronized (this.indexLock) {
+            return this.players_name.get(name);
+        }
     }
 
     public record ClientShutdownResult(int attempted, int saved, List<Long> failedPlayerIds) {
@@ -199,17 +277,18 @@ public class Client implements Runnable {
 
     /** Testable shutdown hook allowing deterministic failure injection per player. */
     public ClientShutdownResult closeWithReport(java.util.function.Predicate<Player> saver) {
-        Logger.log(Logger.YELLOW, "BEGIN KICK OUT SESSION " + players.size() + "\n");
+        Logger.log(Logger.YELLOW, "BEGIN KICK OUT SESSION " + getPlayersSnapshot().size() + "\n");
         int attempted = 0;
         int saved = 0;
         List<Long> failedPlayerIds = new ArrayList<>();
         while (true) {
             Player pl;
-            synchronized (this.players) {
-                if (players.isEmpty()) {
+            synchronized (this.indexLock) {
+                if (this.players.isEmpty()) {
                     break;
                 }
-                pl = players.remove(0);
+                pl = this.players.remove(0);
+                removeIndexEntries(pl);
             }
             if (pl == null) {
                 continue;
@@ -254,13 +333,19 @@ public class Client implements Runnable {
         }
     }
     public Player getPlayerByID(int playerId) {
-        for (int i = 0; i < players.size(); i++) {
-            Player player = players.get(i);
-            if (player != null && player.id == playerId) {
-                return player;
+        synchronized (this.indexLock) {
+            Player byId = this.players_id.get((long) playerId);
+            if (byId != null) {
+                return byId;
             }
+            for (int i = 0; i < this.players.size(); i++) {
+                Player player = this.players.get(i);
+                if (player != null && player.id == playerId) {
+                    return player;
+                }
+            }
+            return null;
         }
-        return null;
     }
     @Override
     public void run() {

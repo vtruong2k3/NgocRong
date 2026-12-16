@@ -16,13 +16,26 @@ public class ChatGlobalService implements Runnable {
     private static final int COUNT_WAIT = 100;
     private static ChatGlobalService i;
 
+    private final Object queueLock = new Object();
     private final List<ChatGlobal> listChatting;
     private final List<ChatGlobal> waitingChat;
+    private final boolean dispatchNetwork;
 
     private ChatGlobalService() {
+        this(true, true);
+    }
+
+    private ChatGlobalService(boolean startLoop, boolean dispatchNetwork) {
         this.listChatting = new ArrayList<>();
         this.waitingChat = new LinkedList<>();
-        this.start();
+        this.dispatchNetwork = dispatchNetwork;
+        if (startLoop) {
+            this.start();
+        }
+    }
+
+    public static ChatGlobalService createIsolatedForTest() {
+        return new ChatGlobalService(false, false);
     }
 
     private void start() {
@@ -35,38 +48,76 @@ public class ChatGlobalService implements Runnable {
         }
         return i;
     }
-     public void ThongBaoRoiDo(Player player, String text) {
-         waitingChat.add(new ChatGlobal(player, text.length() > 100 ? text.substring(0, 100) : text));
+
+    public static int getMaxWaitCapacity() {
+        return COUNT_WAIT;
     }
-     public void ThongBaoDapDo(Player player, String text) {
-         waitingChat.add(new ChatGlobal(player, text.length() > 100 ? text.substring(0, 100) : text));
+
+    public int getWaitingCount() {
+        synchronized (this.queueLock) {
+            return this.waitingChat.size();
+        }
     }
-    public void chatVip(Player player, String text) {
-        waitingChat.add(new ChatGlobal(player, text.length() > 100 ? text.substring(0, 100) : text));
+
+    public int getChattingCount() {
+        synchronized (this.queueLock) {
+            return this.listChatting.size();
+        }
+    }
+
+    private boolean enqueueWaitingChat(Player player, String text) {
+        if (player == null || text == null) {
+            return false;
+        }
+        String bounded = text.length() > 100 ? text.substring(0, 100) : text;
+        ChatGlobal chat = new ChatGlobal(player, bounded);
+        synchronized (this.queueLock) {
+            if (this.waitingChat.size() >= COUNT_WAIT) {
+                chat.dispose();
+                return false;
+            }
+            this.waitingChat.add(chat);
+            return true;
+        }
+    }
+
+    public boolean ThongBaoRoiDo(Player player, String text) {
+        return enqueueWaitingChat(player, text);
+    }
+
+    public boolean ThongBaoDapDo(Player player, String text) {
+        return enqueueWaitingChat(player, text);
+    }
+
+    public boolean chatVip(Player player, String text) {
+        return enqueueWaitingChat(player, text);
     }
 
     public void chat(Player player, String text) {
-        if (waitingChat.size() >= COUNT_WAIT) {
-            Service.gI().sendThongBao(player, "Kênh thế giới hiện đang quá tải, không thể chat lúc này");
+        if (player == null || text == null) {
             return;
         }
-        boolean haveInChatting = false;
-        for (ChatGlobal chat : listChatting) {
-            if (chat.text.equals(text)) {
-                haveInChatting = true;
-                break;
+        synchronized (this.queueLock) {
+            if (this.waitingChat.size() >= COUNT_WAIT) {
+                Service.gI().sendThongBao(player, "Kênh thế giới hiện đang quá tải, không thể chat lúc này");
+                return;
             }
-        }
-        if (haveInChatting) {
-            return;
+            for (ChatGlobal existing : this.listChatting) {
+                if (text.equals(existing.text)) {
+                    return;
+                }
+            }
         }
         if (player.inventory.gem >= 5) {
             if (player.isAdmin() || Util.canDoWithTime(player.idMark.getLastTimeChatGlobal(), 30000)) {
                 if (player.isAdmin() || player.nPoint.power > 1500000) {
+                    if (!enqueueWaitingChat(player, text)) {
+                        Service.gI().sendThongBao(player, "Kênh thế giới hiện đang quá tải, không thể chat lúc này");
+                        return;
+                    }
                     player.inventory.subGem(1);
                     Service.gI().sendMoney(player);
                     player.idMark.setLastTimeChatGlobal(System.currentTimeMillis());
-                    waitingChat.add(new ChatGlobal(player, text.length() > 100 ? text.substring(0, 100) : text));
                 } else {
                     Service.gI().sendThongBao(player, "Sức mạnh phải ít nhất 1tr5 sức mạnh mới có thể chat thế giới");
                 }
@@ -79,27 +130,42 @@ public class ChatGlobalService implements Runnable {
         }
     }
 
+    public int tickOnce() {
+        ChatGlobal toSend = null;
+        synchronized (this.queueLock) {
+            while (!this.listChatting.isEmpty()) {
+                ChatGlobal head = this.listChatting.get(0);
+                if (Util.canDoWithTime(head.timeSendToPlayer, 1000)) {
+                    this.listChatting.remove(0).dispose();
+                } else {
+                    break;
+                }
+            }
+
+            if (!this.waitingChat.isEmpty() && this.listChatting.size() < COUNT_CHAT) {
+                toSend = this.waitingChat.remove(0);
+                toSend.timeSendToPlayer = System.currentTimeMillis();
+                this.listChatting.add(toSend);
+            }
+        }
+        if (toSend != null) {
+            if (this.dispatchNetwork) {
+                chatGlobal(toSend);
+            }
+            return 1;
+        }
+        return 0;
+    }
+
     @Override
     public void run() {
         while (!Maintenance.isRunning) {
             try {
-                if (!listChatting.isEmpty()) {
-                    ChatGlobal chat = listChatting.get(0);
-                    if (Util.canDoWithTime(chat.timeSendToPlayer, 1000)) {
-                        listChatting.remove(0).dispose();
-                    }
-                }
-
-                if (!waitingChat.isEmpty()) {
-                    ChatGlobal chat = waitingChat.get(0);
-                    if (listChatting.size() < COUNT_CHAT) {
-                        waitingChat.remove(0);
-                        chat.timeSendToPlayer = System.currentTimeMillis();
-                        listChatting.add(chat);
-                        chatGlobal(chat);
-                    }
-                }
+                tickOnce();
                 Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
             } catch (Exception e) {
                 Logger.logException(ChatGlobalService.class, e);
             }

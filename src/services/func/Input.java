@@ -27,6 +27,7 @@ import map.Service.NpcService;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import player.Inventory;
 import server.Manager;
 import player.Service.ClanService;
@@ -36,7 +37,11 @@ import utils.Util;
 
 public class Input {
 
-    private static final Map<Integer, Object> PLAYER_ID_OBJECT = new HashMap<>();
+    private static final Map<Integer, Object> PLAYER_ID_OBJECT = new ConcurrentHashMap<>();
+
+    public static void clearMenuObject(long playerId) {
+        PLAYER_ID_OBJECT.remove((int) playerId);
+    }
 
     public static final int CHANGE_PASSWORD = 500;
     public static final int GIFT_CODE = 501;
@@ -223,15 +228,18 @@ public class Input {
                     break;
                 case CHANGE_NAME: {
                     if (!player.isAdmin()) {
+                        PLAYER_ID_OBJECT.remove((int) player.id);
                         Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                         break;
                     }
-                    Player plChanged = (Player) PLAYER_ID_OBJECT.get((int) player.id);
+                    Player plChanged = (Player) PLAYER_ID_OBJECT.remove((int) player.id);
                     if (plChanged != null) {
                         if (BlackGokuManager.executeQuery("select * from player where name = ?", text[0]).next()) {
                             Service.gI().sendThongBao(player, "Tên nhân vật đã tồn tại");
                         } else {
+                            String oldName = plChanged.name;
                             plChanged.name = text[0];
+                            Client.gI().refreshPlayerName(plChanged, oldName, plChanged.name);
                             BlackGokuManager.executeUpdate("update player set name = ? where id = ?", plChanged.name, plChanged.id);
                             Service.gI().player(plChanged);
                             Service.gI().Send_Caitrang(plChanged);
@@ -261,7 +269,9 @@ public class Input {
                                 Service.gI().sendThongBao(player, "Không tìm thấy thẻ đổi tên");
                             } else {
                                 InventoryService.gI().subQuantityItemsBag(player, theDoiTen, 1);
+                                String oldName = player.name;
                                 player.name = text[0].toLowerCase();
+                                Client.gI().refreshPlayerName(player, oldName, player.name);
                                 BlackGokuManager.executeUpdate("update player set name = ? where id = ?", player.name, player.id);
                                 Service.gI().player(player);
                                 Service.gI().Send_Caitrang(player);

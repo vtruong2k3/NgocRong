@@ -4,6 +4,7 @@ import java.util.Objects;
 
 import consts.ConstNpc;
 import npc.Npc;
+import npc.NpcFactory;
 import map.Service.NpcManager;
 import network.MySession;
 import player.Player;
@@ -32,8 +33,10 @@ public class MenuController {
             npc = player.zone.map.getNpc(player, idnpc);
         }
         if (npc != null) {
+            NpcFactory.clearMenuObject(player.id);
             npc.openBaseMenu(player);
         } else {
+            NpcFactory.clearMenuObject(player.id);
             Service.gI().hideWaitDialog(player);
         }
     }
@@ -55,6 +58,7 @@ public class MenuController {
                 if (npc != null && npc.canConfirmNpc(player)) {
                     npc.confirmMenu(player, select);
                 } else {
+                    NpcFactory.clearMenuObject(player.id);
                     Service.gI().hideWaitDialog(player);
                 }
             }

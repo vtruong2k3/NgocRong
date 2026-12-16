@@ -63,13 +63,10 @@ public class NonInteractiveNPC extends Player {
         if (Util.canDoWithTime(lastTimeChat2, 10000)) {
             if (this.zone.map.mapId == 52) {
                 if (this.id == -114) {
-                    for (int i = 0; i < WorldMartialArtsTournamentManager.gI().chatText.size(); i++) {
-                        if (WorldMartialArtsTournamentManager.gI().chatText != null
-                                && !WorldMartialArtsTournamentManager.gI().chatText.isEmpty()) {
-                            try {
-                                Service.gI().chat(this, WorldMartialArtsTournamentManager.gI().chatText.get(i));
-                            } catch (Exception e) {
-                            }
+                    for (String text : WorldMartialArtsTournamentManager.gI().getChatTextSnapshot()) {
+                        try {
+                            Service.gI().chat(this, text);
+                        } catch (Exception e) {
                         }
                     }
                 }

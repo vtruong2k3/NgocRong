@@ -247,12 +247,8 @@ public final class WorldMartialArtsTournament implements Runnable {
         competing = false;
         try {
             thongBao();
-            if (plWin != null) {       
-                if (WorldMartialArtsTournamentManager.gI().listWait.isEmpty() && WorldMartialArtsTournamentManager.gI().listTournaments.size() == 1) {
-                    WorldMartialArtsTournamentManager.gI().reward(plWin);
-                } else {
-                    WorldMartialArtsTournamentManager.gI().listWait.add(plWin.id);
-                }
+            if (plWin != null) {
+                WorldMartialArtsTournamentManager.gI().finishOrQueueWinner(plWin);
             }
             // Các thông báo và xử lý cho người thắng
             if (plWin != null && plWin.zone != null) {

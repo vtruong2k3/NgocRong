@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import dungeon.TreasureUnderSea;
 import services.dungeon.TreasureUnderSeaService;
 import npc.Npc;
-import static npc.NpcFactory.PLAYERID_OBJECT;
+import npc.NpcFactory;
 import player.Player;
 import services.ItemService;
 import player.Service.InventoryService;
@@ -279,8 +279,9 @@ public class QuyLaoKame extends Npc {
     }
 
     private void handleMenuAcceptGoToBDKB(Player player, int select) {
-        if (select == 0) {
-            TreasureUnderSeaService.gI().openBanDoKhoBau(player, Byte.parseByte(String.valueOf(PLAYERID_OBJECT.get(player.id))));
+        Object levelObj = NpcFactory.consumeMenuObject(player);
+        if (select == 0 && levelObj != null) {
+            TreasureUnderSeaService.gI().openBanDoKhoBau(player, Byte.parseByte(String.valueOf(levelObj)));
         }
     }
 }

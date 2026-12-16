@@ -34,7 +34,7 @@ public class NpcService {
     }
 
     public void createMenuConMeo(Player player, int indexMenu, int avatar, String npcSay, String[] menuSelect, Object object) {
-        NpcFactory.PLAYERID_OBJECT.put(player.id, object);
+        NpcFactory.putMenuObject(player, object);
         createMenuConMeo(player, indexMenu, avatar, npcSay, menuSelect);
     }
 

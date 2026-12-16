@@ -110,10 +110,17 @@ import map.Zone;
 import map.Service.ChangeMapService;
 import map.Service.ItemMapService;
 import map.Service.NpcManager;
+import managers.PVPManager;
+import matches.PVP;
 import matches.PVPService;
 import matches.TraThu;
 import matches.TYPE_LOSE_PVP;
+import matches.TYPE_PVP;
 import matches.ThachDau;
+import matches.The23rdMartialArtCongress.DeathOrAliveArena;
+import matches.The23rdMartialArtCongress.The23rdMartialArtCongress;
+import matches.tournament.DeathOrAliveArenaManager;
+import matches.tournament.The23rdMartialArtCongressManager;
 import player.system.Template.ItemTemplate;
 import player.system.Template.ItemOptionTemplate;
 import player.Inventory;
@@ -135,9 +142,11 @@ import server.ServerAdminControl;
 import server.ServerAdminControl.NoticeMode;
 import server.ServerAdminControl.ServerStatusSnapshot;
 import server.ServerControlFrame;
+import server.ServerManager;
 import server.ShutdownCoordinator;
 import server.ShutdownCoordinator.ShutdownReport;
 import server.TaskScheduler;
+import services.ChatGlobalService;
 import services.func.Trade;
 import services.func.TransactionService;
 import shop.ShopCostPayment;
@@ -192,6 +201,7 @@ public final class TestSuite {
             testChibiUpdateTypesAndIsolation();
             testTaskSchedulerAndLifecycle();
             testNetworkSessionLifecycleAndOrdering();
+            testSharedStateConcurrencyAndCleanup();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -1486,7 +1496,7 @@ public final class TestSuite {
             equal(50, sender.inventory.gem, "doInput TANG_NGOC_HONG leaves sender gem unchanged");
             equal(55, receiver.inventory.ruby, "doInput TANG_NGOC_HONG credits receiver ruby");
         } finally {
-            Client.gI().getPlayers().remove(receiver);
+            Client.gI().removeIndexEntries(receiver);
             receiver.setSession(null);
         }
     }
@@ -2908,7 +2918,7 @@ public final class TestSuite {
                     "item 1774 replaces existing pet safely");
             check(firstBlack.beforeDispose && firstBlack.master == null, "previous pet disposed cleanly on 1774 use");
         } finally {
-            Client.gI().getPlayers().remove(target);
+            Client.gI().removeIndexEntries(target);
             target.setSession(null);
             NpcFactory.PLAYERID_OBJECT.clear();
             Manager.NPCS.clear();
@@ -3822,8 +3832,8 @@ public final class TestSuite {
             p2.name = "DetachedP2"; // session null
             p2.setSession(null);
 
-            Client.gI().getPlayers().add(p1);
-            Client.gI().getPlayers().add(p2);
+            Client.gI().put(p1);
+            Client.gI().put(p2);
             ClientShutdownResult clientRes = Client.gI().closeWithReport(pl -> pl.id != 9952L);
             equal(2, clientRes.attempted(), "Client closes both attached and detached players");
             equal(1, clientRes.saved(), "Successful save count is 1");
@@ -3856,8 +3866,8 @@ public final class TestSuite {
                 equal(2, notices.size(), "Countdown sends expected 2s and 1s warnings before shutdown");
             } finally {
                 Maintenance.isRunning = prevRunning;
-                Client.gI().getPlayers().remove(p1);
-                Client.gI().getPlayers().remove(p2);
+                Client.gI().removeIndexEntries(p1);
+                Client.gI().removeIndexEntries(p2);
             }
         }
     }
@@ -5051,6 +5061,451 @@ public final class TestSuite {
                 isolatedMgr.removeSession(s2);
                 equal(0L, isolatedMgr.getNumSession(), "Isolated SessionManager clean after closing all sessions");
             }
+        }
+    }
+
+    private static void testSharedStateConcurrencyAndCleanup() throws Exception {
+        ensureDummySkillClasses();
+
+        // 1a. ServerManager per-IP atomic cap, zero-removal on disconnect, and rejected session guard
+        java.util.concurrent.ConcurrentHashMap<Object, Object> ipMap = new java.util.concurrent.ConcurrentHashMap<>();
+        int maxPerIp = 5;
+        CountDownLatch ipReady = new CountDownLatch(8);
+        CountDownLatch ipGo = new CountDownLatch(1);
+        AtomicInteger ipAcquired = new AtomicInteger();
+        List<Thread> ipWorkers = new ArrayList<>();
+        for (int t = 0; t < 8; t++) {
+            Thread w = new Thread(() -> {
+                ipReady.countDown();
+                try {
+                    ipGo.await(2, TimeUnit.SECONDS);
+                    for (int k = 0; k < 4; k++) {
+                        if (ServerManager.tryAcquireIpSlot(ipMap, "10.10.0.1", maxPerIp)) {
+                            ipAcquired.incrementAndGet();
+                        }
+                    }
+                } catch (InterruptedException ignored) {
+                }
+            });
+            w.start();
+            ipWorkers.add(w);
+        }
+        ipReady.await(2, TimeUnit.SECONDS);
+        ipGo.countDown();
+        for (Thread w : ipWorkers) {
+            w.join(2000);
+        }
+        equal(5L, ipAcquired.get(), "Atomic IP limit allows exact maxPerIp connections");
+        equal(5, ipMap.get("10.10.0.1"), "CLIENTS count matches admitted connections");
+
+        for (int i = 0; i < 5; i++) {
+            ServerManager.releaseIpSlot(ipMap, "10.10.0.1");
+        }
+        check(!ipMap.containsKey("10.10.0.1"), "CLIENTS removes IP key instead of keeping stale 0");
+
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket sc1 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket sa1 = listener.accept();
+             Socket sc2 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket sa2 = listener.accept()) {
+            MySession rejectedSess = new MySession(sc1) {
+                @Override
+                public String getIP() {
+                    return "10.10.0.99";
+                }
+            };
+            MySession acceptedSess = new MySession(sc2) {
+                @Override
+                public String getIP() {
+                    return "10.10.0.99";
+                }
+            };
+            try {
+                ServerManager.CLIENTS.put("10.10.0.99", 2);
+                ServerManager.recordDisconnect(rejectedSess);
+                ServerManager.recordDisconnect(rejectedSess);
+                equal(2, ServerManager.CLIENTS.get("10.10.0.99"), "Unregistered/rejected session disconnect never decrements IP count");
+
+                check(ServerManager.tryAcquireIpSlot(ServerManager.CLIENTS, "10.10.0.99", 5), "Accepted IP slot acquired");
+                acceptedSess.markIpSlotRegistered();
+                equal(3, ServerManager.CLIENTS.get("10.10.0.99"), "IP count incremented to 3");
+                ServerManager.recordDisconnect(acceptedSess);
+                ServerManager.recordDisconnect(acceptedSess);
+                equal(2, ServerManager.CLIENTS.get("10.10.0.99"), "Duplicate disconnect decrements accepted session IP slot at most once");
+            } finally {
+                ServerManager.CLIENTS.remove("10.10.0.99");
+                rejectedSess.disconnect();
+                acceptedSess.disconnect();
+            }
+
+            // 1b. Client synchronized multi-index, rename update, and logout cleanup
+            Client isolatedClient = Client.createIsolatedForTest();
+            MySession cSess1 = new MySession(sc1);
+            cSess1.userId = 51001;
+            MySession cSess2 = new MySession(sc2);
+            cSess2.userId = 51002;
+            Player cp1 = tradePersistencePlayer(81001L, "AlphaOne");
+            cp1.setSession(cSess1);
+            Player cp2 = tradePersistencePlayer(81002L, "BetaTwo");
+            cp2.setSession(cSess2);
+            isolatedClient.put(cp1);
+            isolatedClient.put(cp2);
+            equal(cp1, isolatedClient.getPlayer("AlphaOne"), "Client finds player by initial name");
+            equal(cp1, isolatedClient.getPlayerByUser(51001), "Client finds player by userId");
+
+            String oldName = cp1.name;
+            cp1.name = "AlphaRenamed";
+            isolatedClient.refreshPlayerName(cp1, oldName, cp1.name);
+            equal(null, isolatedClient.getPlayer("AlphaOne"), "Old player name removed from Client index after rename");
+            equal(cp1, isolatedClient.getPlayer("AlphaRenamed"), "New player name indexed immediately");
+
+            CountDownLatch cGo = new CountDownLatch(1);
+            AtomicReference<Throwable> clientRaceErr = new AtomicReference<>();
+            List<Thread> cThreads = new ArrayList<>();
+            for (int t = 0; t < 4; t++) {
+                final int idx = t;
+                Thread th = new Thread(() -> {
+                    try {
+                        cGo.await(2, TimeUnit.SECONDS);
+                        for (int k = 0; k < 50; k++) {
+                            if (idx % 2 == 0) {
+                                isolatedClient.put(cp2);
+                            } else {
+                                isolatedClient.getPlayersSnapshot();
+                                isolatedClient.getPlayer(81002L);
+                                isolatedClient.getPlayer("BetaTwo");
+                            }
+                        }
+                    } catch (Throwable err) {
+                        clientRaceErr.compareAndSet(null, err);
+                    }
+                });
+                th.start();
+                cThreads.add(th);
+            }
+            cGo.countDown();
+            for (Thread th : cThreads) {
+                th.join(2000);
+            }
+            check(clientRaceErr.get() == null, "Concurrent Client put & snapshot queries throw no exceptions");
+
+            cp1.beforeDispose = true;
+            cp1.idMark.setLoadedAllDataPlayer(false);
+            NpcFactory.putMenuObject(cp1, "logoutMenuCtx");
+            isolatedClient.removePlayer(cp1);
+            equal(null, isolatedClient.getPlayer(81001L), "Client removes player by id on remove");
+            equal(null, isolatedClient.getPlayer("AlphaRenamed"), "Client removes player by renamed name on remove");
+            equal(null, isolatedClient.getPlayerByUser(51001), "Client removes player by userId on remove");
+            equal(1, isolatedClient.getPlayers().size(), "Client list holds remaining player cleanly");
+            equal(null, NpcFactory.getMenuObject(cp1), "Client remove clears leftover NpcFactory menu context");
+            cp2.beforeDispose = true;
+            cp2.idMark.setLoadedAllDataPlayer(false);
+            isolatedClient.removePlayer(cp2);
+            cSess1.disconnect();
+            cSess2.disconnect();
+        }
+
+        // 2. Zone & BossManager concurrent add/remove/snapshot iteration without CME or duplicates
+        map.Map concurrentMap = new map.Map(0, "ConcurrentZoneMap", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 20, new ArrayList<>());
+        Zone sharedZone = concurrentMap.zones.get(0);
+        BossManager isolatedBossMgr = new BossManager();
+        BossData bData = new BossData("SyncBoss", ConstPlayer.XAYDA,
+                new short[]{1, 2, 3, -1, -1, -1}, 1000, new int[]{10_000},
+                new int[]{0}, new int[][]{{Skill.DRAGON, 1, 100}},
+                new String[]{}, new String[]{}, new String[]{}, 0);
+        Boss transientBoss = new Boss(-99051, bData) {
+            @Override
+            public void update() {
+            }
+
+            @Override
+            public void active() {
+            }
+
+            @Override
+            public void checkPlayerDie(Player player) {
+            }
+        };
+        transientBoss.zone = sharedZone;
+        sharedZone.addPlayer(transientBoss);
+        sharedZone.addPlayer(transientBoss);
+        equal(1, sharedZone.getBosses().size(), "Zone deduplicates repeated addPlayer calls on same boss");
+        isolatedBossMgr.addBoss(transientBoss);
+        isolatedBossMgr.addBoss(transientBoss);
+        equal(1, isolatedBossMgr.getBossCount(), "BossManager deduplicates repeated addBoss calls");
+
+        AtomicReference<Throwable> zbErr = new AtomicReference<>();
+        CountDownLatch zbGo = new CountDownLatch(1);
+        List<Thread> zbThreads = new ArrayList<>();
+        for (int t = 0; t < 6; t++) {
+            final int id = t;
+            Thread th = new Thread(() -> {
+                try {
+                    zbGo.await(2, TimeUnit.SECONDS);
+                    Player probe = tradePersistencePlayer(82000L + id, "ZPlayer" + id);
+                    Boss localBoss = new Boss(-99100 - id, bData) {
+                        @Override
+                        public void update() {
+                        }
+
+                        @Override
+                        public void active() {
+                        }
+
+                        @Override
+                        public void checkPlayerDie(Player player) {
+                        }
+                    };
+                    for (int iter = 0; iter < 120; iter++) {
+                        sharedZone.addPlayer(probe);
+                        isolatedBossMgr.addBoss(localBoss);
+                        for (Player ignoredPl : sharedZone.getPlayers()) {
+                            // Defensive snapshot iteration
+                        }
+                        for (Boss ignoredBoss : isolatedBossMgr.getBossesSnapshot()) {
+                            // Defensive snapshot iteration
+                        }
+                        isolatedBossMgr.getBossById((int) localBoss.id);
+                        sharedZone.getRandomPlayerInMap();
+                        sharedZone.removePlayer(probe);
+                        isolatedBossMgr.removeBoss(localBoss);
+                    }
+                } catch (Throwable err) {
+                    zbErr.compareAndSet(null, err);
+                }
+            });
+            th.start();
+            zbThreads.add(th);
+        }
+        zbGo.countDown();
+        for (Thread th : zbThreads) {
+            th.join(4000);
+        }
+        check(zbErr.get() == null, "Concurrent Zone & BossManager operations throw zero exceptions: " + zbErr.get());
+        sharedZone.removePlayer(transientBoss);
+        isolatedBossMgr.removeBoss(transientBoss);
+
+        // 3. PVPManager, TransactionService single Trade tick, and 3 tournament managers
+        Player tp1 = tradePersistencePlayer(83001L, "FightOne");
+        Player tp2 = tradePersistencePlayer(83002L, "FightTwo");
+        Player tp3 = tradePersistencePlayer(83003L, "FightThree");
+        tp1.zone = sharedZone;
+        tp2.zone = sharedZone;
+        tp3.zone = sharedZone;
+
+        PVPManager pvpMgr = PVPManager.createIsolatedForTest();
+        PVP nullP1Match = new PVP(TYPE_PVP.THACH_DAU, null, tp2) {
+            @Override
+            public void finish() {}
+            @Override
+            public void update() {}
+            @Override
+            public void reward(Player plWin) {}
+            @Override
+            public void sendResult(Player plLose, TYPE_LOSE_PVP typeLose) {}
+        };
+        check(!pvpMgr.tryAddPVP(nullP1Match), "PVPManager rejects match with null participant");
+        equal(null, pvpMgr.getPVP(tp1), "PVPManager.getPVP handles missing/null entries without NPE");
+
+        AtomicInteger pvpAdmitted = new AtomicInteger();
+        CountDownLatch pvpGo = new CountDownLatch(1);
+        List<Thread> pvpThreads = new ArrayList<>();
+        for (int t = 0; t < 4; t++) {
+            final Player opponent = (t % 2 == 0) ? tp2 : tp3;
+            Thread th = new Thread(() -> {
+                try {
+                    pvpGo.await(2, TimeUnit.SECONDS);
+                    PVP match = new PVP(TYPE_PVP.THACH_DAU, tp1, opponent) {
+                        @Override
+                        protected void changeToTypePK() {}
+                        @Override
+                        public void finish() {}
+                        @Override
+                        public void update() {}
+                        @Override
+                        public void reward(Player plWin) {}
+                        @Override
+                        public void sendResult(Player plLose, TYPE_LOSE_PVP typeLose) {}
+                    };
+                    if (pvpMgr.tryAddPVP(match)) {
+                        pvpAdmitted.incrementAndGet();
+                    }
+                } catch (InterruptedException ignored) {
+                }
+            });
+            th.start();
+            pvpThreads.add(th);
+        }
+        pvpGo.countDown();
+        for (Thread th : pvpThreads) {
+            th.join(2000);
+        }
+        equal(1L, pvpAdmitted.get(), "PVPManager allows at most 1 active PVP for overlapping player");
+        PVP activePvp = pvpMgr.getPVP(tp1);
+        check(activePvp != null, "PVPManager retrieves active match by participant");
+        activePvp.start();
+        activePvp.lose(tp1, TYPE_LOSE_PVP.DEAD);
+        pvpMgr.tickOnce();
+        equal(0, pvpMgr.getActiveCount(), "PVPManager.tickOnce prunes finished match");
+
+        AtomicInteger tradeTicks = new AtomicInteger();
+        Trade countedTrade = TransactionService.tryStartTrade(tp1, tp2, (a, b) -> new Trade(a, b, () -> null) {
+            @Override
+            public void update() {
+                tradeTicks.incrementAndGet();
+            }
+        });
+        check(countedTrade != null, "TransactionService.tryStartTrade creates trade atomically");
+        check(TransactionService.tryStartTrade(tp1, tp3, (a, b) -> new Trade(a, b, () -> null)) == null,
+                "TransactionService.tryStartTrade rejects busy participant");
+        TransactionService.gI().tickActiveTradesOnce();
+        equal(1L, tradeTicks.get(), "TransactionService updates two-player Trade once per tick instead of twice");
+        countedTrade.dispose();
+        check(!TransactionService.gI().check(tp1) && !TransactionService.gI().check(tp2),
+                "Trade.dispose removes both players from PLAYER_TRADE");
+
+        The23rdMartialArtCongressManager dhvtMgr = The23rdMartialArtCongressManager.gI();
+        The23rdMartialArtCongress nullPlayerCongress = new The23rdMartialArtCongress() {
+            @Override
+            public void update() {
+            }
+        };
+        dhvtMgr.add(nullPlayerCongress);
+        check(!dhvtMgr.plCheck(tp1), "The23rdMartialArtCongressManager.plCheck skips match with null player safely");
+        dhvtMgr.remove(nullPlayerCongress);
+
+        DeathOrAliveArena arena = new DeathOrAliveArena() {
+            @Override
+            public void update() {
+            }
+        };
+        arena.setZone(sharedZone);
+        DeathOrAliveArenaManager arenaMgr = DeathOrAliveArenaManager.gI();
+        arenaMgr.add(arena);
+        arenaMgr.add(arena);
+        equal(arena, arenaMgr.getVDST(sharedZone), "DeathOrAliveArenaManager finds arena by zone");
+        arenaMgr.remove(arena);
+
+        WorldMartialArtsTournamentManager wmatMgr = WorldMartialArtsTournamentManager.createIsolatedForTest();
+        CountDownLatch regGo = new CountDownLatch(1);
+        AtomicInteger regCount = new AtomicInteger();
+        List<Thread> regThreads = new ArrayList<>();
+        for (int t = 0; t < 8; t++) {
+            Thread th = new Thread(() -> {
+                try {
+                    regGo.await(2, TimeUnit.SECONDS);
+                    if (wmatMgr.tryRegisterPlayer(77001L)) {
+                        regCount.incrementAndGet();
+                    }
+                } catch (InterruptedException ignored) {
+                }
+            });
+            th.start();
+            regThreads.add(th);
+        }
+        regGo.countDown();
+        for (Thread th : regThreads) {
+            th.join(2000);
+        }
+        equal(1L, regCount.get(), "WMAT tryRegisterPlayer atomically deduplicates concurrent registration");
+        equal(1, wmatMgr.getRegisteredCount(), "WMAT listReg holds single entry");
+        wmatMgr.updateChatText();
+        equal(3, wmatMgr.getChatTextSnapshot().size(), "WMAT chatText snapshot stays consistent");
+        check(wmatMgr.unregisterPlayer(77001L), "WMAT unregisterPlayer removes registered player");
+        check(!wmatMgr.isPlayerRegistered(77001L), "WMAT player absent after unregister");
+
+        // 4. NpcFactory menu TTL/session/cancel/exitMap, SummonDragon pl_dragonStar cleanup, ChatGlobalService bound
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket sc1 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket sa1 = listener.accept();
+             Socket sc2 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket sa2 = listener.accept()) {
+            MySession sA = new MySession(sc1);
+            MySession sB = new MySession(sc2);
+            tp1.setSession(sA);
+
+            NpcFactory.putMenuObject(tp1, "ttlPayload", 30L);
+            equal("ttlPayload", NpcFactory.getMenuObject(tp1), "Fresh NpcFactory menu context readable");
+            Thread.sleep(60);
+            equal(null, NpcFactory.getMenuObject(tp1), "Expired NpcFactory menu context auto-cleaned");
+            check(!NpcFactory.PLAYERID_OBJECT.containsKey(tp1.id), "Expired entry removed from PLAYERID_OBJECT");
+
+            NpcFactory.putMenuObject(tp1, "sessionScoped", 60_000L);
+            tp1.setSession(sB);
+            equal(null, NpcFactory.getMenuObject(tp1), "Session mismatch clears stale NpcFactory menu context");
+
+            tp1.setSession(sA);
+            NpcFactory.putMenuObject(tp1, "exitPayload");
+            tp1.zone = sharedZone;
+            sharedZone.addPlayer(tp1);
+            ChangeMapService.gI().exitMap(tp1);
+            check(!NpcFactory.PLAYERID_OBJECT.containsKey(tp1.id), "ChangeMapService.exitMap clears NpcFactory context");
+
+            NpcFactory.putMenuObject(tp1, "ignorePayload");
+            tp1.idMark.setIndexMenu(ConstNpc.IGNORE_MENU);
+            Npc conMeoNpc = NpcManager.getNpc(ConstNpc.CON_MEO);
+            if (conMeoNpc != null) {
+                conMeoNpc.confirmMenu(tp1, 0);
+                check(!NpcFactory.PLAYERID_OBJECT.containsKey(tp1.id), "IGNORE_MENU clears NpcFactory context");
+            } else {
+                NpcFactory.clearMenuObject(tp1.id);
+            }
+
+            SummonDragon isolatedDragon = SummonDragon.createForTest();
+            isolatedDragon.openMenuSummonShenron(tp1, (byte) 2);
+            equal(1, isolatedDragon.getTrackedSelectionsCount(), "SummonDragon tracks player star selection");
+            equal(Byte.valueOf((byte) 2), isolatedDragon.getPlayerSelectionForTest(tp1.id), "SummonDragon resolves star by player id");
+            isolatedDragon.shenronLeave(tp1, SummonDragon.TIME_UP);
+            equal(0, isolatedDragon.getTrackedSelectionsCount(), "SummonDragon.shenronLeave removes pl_dragonStar entry");
+            isolatedDragon.openMenuSummonShenron(tp1, (byte) 3);
+            isolatedDragon.clearPlayerSelection(tp1.id);
+            equal(0, isolatedDragon.getTrackedSelectionsCount(), "clearPlayerSelection cleans pl_dragonStar after disconnect");
+
+            while (tp1.inventory.itemsBody.size() < 12) {
+                tp1.inventory.itemsBody.add(new Item());
+            }
+            ChatGlobalService isolatedChat = ChatGlobalService.createIsolatedForTest();
+            CountDownLatch chatGo = new CountDownLatch(1);
+            AtomicInteger chatAccepted = new AtomicInteger();
+            List<Thread> chatThreads = new ArrayList<>();
+            for (int t = 0; t < 5; t++) {
+                final int kind = t;
+                Thread th = new Thread(() -> {
+                    try {
+                        chatGo.await(2, TimeUnit.SECONDS);
+                        for (int k = 0; k < 50; k++) {
+                            boolean ok = switch (kind % 3) {
+                                case 0 -> isolatedChat.ThongBaoRoiDo(tp1, "Drop #" + kind + "-" + k);
+                                case 1 -> isolatedChat.ThongBaoDapDo(tp1, "Upgrade #" + kind + "-" + k);
+                                default -> isolatedChat.chatVip(tp1, "VIP #" + kind + "-" + k);
+                            };
+                            if (ok) {
+                                chatAccepted.incrementAndGet();
+                            }
+                        }
+                    } catch (InterruptedException ignored) {
+                    }
+                });
+                th.start();
+                chatThreads.add(th);
+            }
+            chatGo.countDown();
+            for (Thread th : chatThreads) {
+                th.join(2000);
+            }
+            equal((long) ChatGlobalService.getMaxWaitCapacity(), chatAccepted.get(),
+                    "All ChatGlobalService queue channels strictly enforce COUNT_WAIT capacity");
+            equal(ChatGlobalService.getMaxWaitCapacity(), isolatedChat.getWaitingCount(),
+                    "Waiting chat queue bounded at COUNT_WAIT");
+            check(isolatedChat.tickOnce() == 1, "ChatGlobalService.tickOnce drains queued item cleanly");
+            equal(ChatGlobalService.getMaxWaitCapacity() - 1, isolatedChat.getWaitingCount(),
+                    "Waiting queue count decrements after tickOnce");
+            sA.disconnect();
+            sB.disconnect();
+        } finally {
+            NpcFactory.clearMenuObject(tp1.id);
+            Input.clearMenuObject(tp1.id);
         }
     }
 

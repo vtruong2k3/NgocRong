@@ -19,12 +19,22 @@ import utils.Logger;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import utils.TimeUtil;
 
 public class MySession extends Session {
 
     private static final Map<String, AntiLogin> ANTILOGIN = new HashMap<>();
+    private final AtomicBoolean ipSlotRegistered = new AtomicBoolean(false);
     public Player player;
+
+    public void markIpSlotRegistered() {
+        this.ipSlotRegistered.set(true);
+    }
+
+    public boolean consumeIpSlotRegistered() {
+        return this.ipSlotRegistered.compareAndSet(true, false);
+    }
 
     public byte timeWait = 100;
     public boolean sentKey;
