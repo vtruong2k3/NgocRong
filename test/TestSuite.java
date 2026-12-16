@@ -2645,8 +2645,8 @@ public final class TestSuite {
     }
 
     private static void testIconProviderAndMapAssets() throws IOException {
-        equal((byte) 11, DataGame.vsData,
-                "new disciple part/icon assets bump the client data version to force cache refresh");
+        equal((byte) 12, DataGame.vsData,
+                "new disciple part offsets bump the client data version to force cache refresh");
         Path tempRoot = Files.createTempDirectory("nro-icon-provider-");
         try {
             Path x2Dir = Files.createDirectories(tempRoot.resolve("x2"));
@@ -2770,16 +2770,30 @@ public final class TestSuite {
             equal(13, legFrameHashes.size(), "all 13 Lân Sấm leg animation frames have distinct art");
 
             String seedSql = Files.readString(Path.of("nro.sql"));
-            check(seedSql.contains("(1689, 0, '[[16031,-1,-21],[16032,-1,-22],[2955,0,0]]')"),
-                    "seed SQL maps the two head frames and empty sentinel");
-            check(seedSql.contains("(1690, 1, '[[16033,0,-8]"),
-                    "seed SQL maps the first body frame to the dedicated body part");
-            check(seedSql.contains("[16048,-2,-10],[2955,0,0]]')"),
-                    "seed SQL maps all body frames and empty sentinel");
-            check(seedSql.contains("(1691, 2, '[[16049,5,1]"),
-                    "seed SQL maps the first leg frame to the dedicated leg part");
-            check(seedSql.contains("[16061,-5,-7],[2954,0,0]]')"),
-                    "seed SQL maps all leg frames and empty sentinel");
+            check(seedSql.contains("(1689, 0, '[[16031,1,-17],[16032,1,-18],[2955,0,0]]')"),
+                    "seed SQL aligns the two head frames and empty sentinel");
+            check(seedSql.contains("(1690, 1, '[[16033,0,-6]"),
+                    "seed SQL aligns the first body frame to the dedicated body part");
+            check(seedSql.contains("[16048,-2,-8],[2955,0,0]]')"),
+                    "seed SQL aligns all body frames and empty sentinel");
+            check(seedSql.contains("(1691, 2, '[[16049,3,1]"),
+                    "seed SQL aligns the first leg frame to the dedicated leg part");
+            check(seedSql.contains("[16061,-7,-7],[2954,0,0]]')"),
+                    "seed SQL aligns all leg frames and empty sentinel");
+            String partMigrationSql = Files.readString(Path.of("sql", "detu_vip_lan_sam_parts.sql"));
+            check(partMigrationSql.contains("[[16031,1,-17],[16032,1,-18],[2955,0,0]]"),
+                    "part migration uses the corrected head pivot");
+            check(partMigrationSql.contains("[[16033,0,-6],[16034,-2,-8]"),
+                    "part migration uses the corrected body pivot");
+            check(partMigrationSql.contains("[[16049,3,1],[16050,-3,-4]"),
+                    "part migration uses the corrected leg pivot");
+            String partRollbackSql = Files.readString(Path.of("sql", "detu_vip_lan_sam_parts_rollback.sql"));
+            check(partRollbackSql.contains("[[16031,1,-17],[16032,1,-18],[2955,0,0]]"),
+                    "part rollback recognizes the corrected head mapping");
+            check(partRollbackSql.contains("[[16033,0,-6],[16034,-2,-8]"),
+                    "part rollback recognizes the corrected body mapping");
+            check(partRollbackSql.contains("[[16049,3,1],[16050,-3,-4]"),
+                    "part rollback recognizes the corrected leg mapping");
 
             DataGame.sendIcon(null, 6);
             try (ServerSocket listener = new ServerSocket(0);
@@ -2798,7 +2812,7 @@ public final class TestSuite {
                 check(versionMessage != null, "DataGame sends the current data version to the client");
                 try (DataInputStream dis = versionMessage.reader()) {
                     equal((byte) 4, dis.readByte(), "client version packet carries the version subcommand");
-                    equal((byte) 11, dis.readByte(), "client version packet advertises data version 11");
+                    equal((byte) 12, dis.readByte(), "client version packet advertises data version 12");
                 }
 
                 captured.set(null);

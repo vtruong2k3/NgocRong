@@ -4,6 +4,12 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · DETU-01 · Căn lại pivot đệ tử theo ảnh client · Chờ xác nhận client
+
+- Ảnh sau bản v11 xác nhận icon mới đã nạp nhưng đầu/thân/chân vẫn nhìn lệch. Nguyên nhân là lần trước tăng kích thước PNG nhưng giữ nguyên offsets của Rose.
+- Căn offsets part `1689–1691`: đầu dịch phải 2/xuống 4, thân xuống 2, chân dịch trái 2; tăng `DataGame.vsData` lên `12`, giữ nguyên icon IDs/PNG. JDBC migration chạy hai lần, rollback về snapshot rỗng, reapply hai lần đều đạt.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 4021 assertions`; symlink traversal bỏ qua trên Windows, lỗi JDBC/persistence trong log là ca mô phỏng. `build.bat`: thành công, Java 17; `git diff --check`: exit 0 (chỉ cảnh báo LF/CRLF). Cần restart server/client bản v12 để xác nhận mối nối thực tế. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
 ### 16/12/2026 · DETU-01 · Sửa thân/chân đệ tử bị tách · Chờ xác nhận client
 
 - Ảnh client cho thấy đầu Lân Sấm lớn nhưng thân/chân nhỏ và nhìn rời. Tăng frame thân `88×88`→`112×112`, chân `108×64`→`144×88`; giữ đầu `112×132`. Tạo icon mới `16031–16061` để tránh ảnh cũ trong cache và tăng `DataGame.vsData` lên `11`.
