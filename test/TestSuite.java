@@ -160,6 +160,8 @@ public final class TestSuite {
     public static void main(String[] args) throws Exception {
         try {
             testShopCostPayment();
+            testShopItemCurrencyAcrossStacks();
+            testShopItemCurrencyConcurrency();
             testShopCostPaymentConcurrency();
             testJdbcExecutor();
             testJdbcTransaction();
@@ -245,6 +247,76 @@ public final class TestSuite {
         equal(ShopCostPayment.Result.INSUFFICIENT_FUNDS,
                 ShopCostPayment.charge(inventory, ShopCostPayment.COST_GOLD, Integer.MAX_VALUE), "overspend rejected");
         equal(75, inventory.gold, "overspend leaves balance unchanged");
+    }
+
+    private static void testShopItemCurrencyAcrossStacks() {
+        Inventory inventory = new Inventory();
+        Item smallStack = shopTestItem(457);
+        smallStack.quantity = 690;
+        Item noTradeStack = shopTestItem(457, 30, 0);
+        noTradeStack.quantity = 10_000_000;
+        inventory.itemsBag.add(smallStack);
+        inventory.itemsBag.add(noTradeStack);
+
+        equal(ShopCostPayment.Result.SUCCESS,
+                ShopCostPayment.chargeItem(inventory, 457, 10_000_000),
+                "item currency aggregates multiple stacks including no-trade items");
+        equal(1, inventory.itemsBag.size(), "fully consumed stack is removed");
+        equal(690, inventory.itemsBag.get(0).quantity, "exact amount is deducted across stacks");
+        equal(true, inventory.itemsBag.get(0).itemOptions.stream()
+                .anyMatch(option -> option.optionTemplate.id == 30),
+                "no-trade option remains on the partially consumed currency stack");
+
+        Inventory insufficient = new Inventory();
+        Item insufficientFirst = shopTestItem(457);
+        insufficientFirst.quantity = 690;
+        Item insufficientSecond = shopTestItem(457, 30, 0);
+        insufficientSecond.quantity = 9_999_000;
+        insufficient.itemsBag.add(insufficientFirst);
+        insufficient.itemsBag.add(insufficientSecond);
+
+        equal(ShopCostPayment.Result.INSUFFICIENT_FUNDS,
+                ShopCostPayment.chargeItem(insufficient, 457, 10_000_000),
+                "insufficient total item currency is rejected");
+        equal(690, insufficientFirst.quantity, "insufficient purchase leaves first stack unchanged");
+        equal(9_999_000, insufficientSecond.quantity, "insufficient purchase leaves later stacks unchanged");
+        equal(ShopCostPayment.Result.INVALID_PRICE,
+                ShopCostPayment.chargeItem(null, 457, 1), "null inventory rejected for item currency");
+        equal(ShopCostPayment.Result.INVALID_PRICE,
+                ShopCostPayment.chargeItem(insufficient, 457, -1), "negative item currency price rejected");
+    }
+
+    private static void testShopItemCurrencyConcurrency() throws InterruptedException {
+        Inventory inventory = new Inventory();
+        Item currency = shopTestItem(457);
+        currency.quantity = 10_000;
+        inventory.itemsBag.add(currency);
+        AtomicInteger successes = new AtomicInteger();
+        AtomicInteger insufficient = new AtomicInteger();
+        CountDownLatch start = new CountDownLatch(1);
+        Runnable purchase = () -> {
+            try {
+                start.await();
+                ShopCostPayment.Result result = ShopCostPayment.chargeItem(inventory, 457, 7_500);
+                if (result == ShopCostPayment.Result.SUCCESS) {
+                    successes.incrementAndGet();
+                } else if (result == ShopCostPayment.Result.INSUFFICIENT_FUNDS) {
+                    insufficient.incrementAndGet();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Thread first = new Thread(purchase);
+        Thread second = new Thread(purchase);
+        first.start();
+        second.start();
+        start.countDown();
+        first.join();
+        second.join();
+        equal(1, successes.get(), "only one competing item currency purchase succeeds");
+        equal(1, insufficient.get(), "second competing purchase sees the reduced total");
+        equal(2_500, currency.quantity, "concurrent item purchases cannot overspend a stack");
     }
 
     private static void testShopCostPaymentConcurrency() throws InterruptedException {

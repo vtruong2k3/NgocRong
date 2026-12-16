@@ -150,7 +150,7 @@ INSERT INTO item_shop_option (`item_shop_id`, `option_id`, `param`) VALUES
 (886, 103, 30),
 (886, 101, 15);
 
--- Cải trang Super Black Goku Rose: 10.000.000 vàng; mọi chỉ số số học >= 60.
+-- Cải trang Super Black Goku Rose: 10.000.000 vật phẩm [457] Thỏi vàng qua iconSpec 4028; mọi chỉ số số học >= 60.
 DELETE FROM item_shop_option WHERE `item_shop_id` = 908;
 INSERT INTO item_shop_option (`item_shop_id`, `option_id`, `param`) VALUES
 (908, 50, 100),

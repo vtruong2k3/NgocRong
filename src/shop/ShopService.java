@@ -878,15 +878,14 @@ public class ShopService {
                 }
                 break;
             default:
-                if (InventoryService.gI().findItemBag(pl, itSpec) == null || !InventoryService.gI().findItemBag(pl, itSpec).isNotNullItem()) {
-                    Service.gI().sendThongBao(pl, "Không tìm thấy " + itS.template.name);
-                    isBuy = false;
-                } else if (InventoryService.gI().findItemBag(pl, itSpec).quantity < buySpec) {
+                ShopCostPayment.Result payment = ShopCostPayment.chargeItem(pl.inventory, itSpec, buySpec);
+                if (payment == ShopCostPayment.Result.SUCCESS) {
+                    isBuy = true;
+                } else if (payment == ShopCostPayment.Result.INSUFFICIENT_FUNDS) {
                     Service.gI().sendThongBao(pl, "Bạn không có đủ " + buySpec + " " + itS.template.name);
                     isBuy = false;
                 } else {
-                    InventoryService.gI().subQuantityItemsBag(pl, InventoryService.gI().findItemBag(pl, itSpec), buySpec);
-                    isBuy = true;
+                    Service.gI().sendThongBao(pl, "Không thể thực hiện");
                 }
                 break;
         }

@@ -1,5 +1,6 @@
 package shop;
 
+import item.Item;
 import player.Inventory;
 
 /** Validates and atomically deducts a shop price from one inventory. */
@@ -46,6 +47,49 @@ public final class ShopCostPayment {
             }
             return Result.SUCCESS;
         }
+    }
+
+    /**
+     * Atomically consumes a template-based currency from all matching bag stacks.
+     * Item options, including the no-trade option, do not prevent server-side use.
+     */
+    public static Result chargeItem(Inventory inventory, int itemTemplateId, int amount) {
+        if (inventory == null || inventory.itemsBag == null || itemTemplateId < 0 || amount < 0) {
+            return Result.INVALID_PRICE;
+        }
+        synchronized (inventory) {
+            long available = 0;
+            for (Item item : inventory.itemsBag) {
+                if (matchesCurrencyItem(item, itemTemplateId)) {
+                    available += item.quantity;
+                }
+            }
+            if (available < amount) {
+                return Result.INSUFFICIENT_FUNDS;
+            }
+
+            int remaining = amount;
+            for (int index = 0; index < inventory.itemsBag.size() && remaining > 0;) {
+                Item item = inventory.itemsBag.get(index);
+                if (!matchesCurrencyItem(item, itemTemplateId)) {
+                    index++;
+                    continue;
+                }
+                int consumed = Math.min(item.quantity, remaining);
+                item.quantity -= consumed;
+                remaining -= consumed;
+                if (item.quantity <= 0) {
+                    inventory.itemsBag.remove(index);
+                } else {
+                    index++;
+                }
+            }
+            return remaining == 0 ? Result.SUCCESS : Result.INSUFFICIENT_FUNDS;
+        }
+    }
+
+    private static boolean matchesCurrencyItem(Item item, int itemTemplateId) {
+        return item != null && item.isNotNullItem() && item.template.id == itemTemplateId && item.quantity > 0;
     }
 
     public static long balance(Inventory inventory, byte currency) {

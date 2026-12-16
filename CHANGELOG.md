@@ -4,6 +4,12 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · SHOP-01 · Sửa thanh toán Thỏi vàng chia stack · Chờ restart
+
+- Xác nhận Shop Santa `type_shop=3` dùng `iconSpec=4028` để yêu cầu vật phẩm `[457] Thỏi vàng`; ví vàng thông thường không được dùng trong nhánh này. Option `30` “Không thể giao dịch” không ngăn server tiêu thụ item.
+- Nguyên nhân: `subIemByItemShop` chỉ đọc stack đầu tiên qua `findItemBag`. Thêm `ShopCostPayment.chargeItem` để cộng và trừ số lượng cùng template qua nhiều stack dưới lock, chỉ trừ sau khi xác nhận đủ. Giữ nguyên options còn lại của stack.
+- Regression test đủ/thiếu vật phẩm, option no-trade và hai lượt mua đồng thời. `test/run-tests.ps1`: `PASS: 3343 assertions` (symlink check bỏ qua trên Windows); `build.bat`: thành công, Java 17 target. Cần restart server nạp JAR mới rồi thử mua lại. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
 ### 16/12/2026 · SHOP-01 · Đổi giá cải trang VIP sang 10 triệu vàng · Chờ restart
 
 - Theo yêu cầu mới, đổi Super Black Goku Rose (`item_shop_id=908`) từ `100.000` ruby sang `10.000.000` vàng (`type_sell=0`). Đồng bộ `nro.sql`, `sql/shop_vip_upgrade.sql` và DB sống bằng transaction có điều kiện; đúng 1 dòng đổi, giữ nguyên 17 option.
