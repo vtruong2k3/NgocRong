@@ -4,6 +4,17 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · SHOP-01 · Đổi giá cải trang VIP sang 10 triệu vàng · Chờ restart
+
+- Theo yêu cầu mới, đổi Super Black Goku Rose (`item_shop_id=908`) từ `100.000` ruby sang `10.000.000` vàng (`type_sell=0`). Đồng bộ `nro.sql`, `sql/shop_vip_upgrade.sql` và DB sống bằng transaction có điều kiện; đúng 1 dòng đổi, giữ nguyên 17 option.
+- Giá vàng khớp icon vàng mà client đang vẽ. `test/run-tests.ps1`: `PASS: 3331 assertions` (bỏ qua symlink check trên Windows); không build lại vì không có thay đổi Java phát hành. 100.000 ruby đã cấp cho `admintai` trước đó vẫn giữ nguyên.
+- Server PID `32656` vẫn chạy và cache giá ruby cũ; cần restart trước khi mua hoặc xác nhận giá mới trong shop. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+### 16/12/2026 · SHOP-01 · Biểu tượng giá ruby đang hiện vàng · Bị chặn chờ client
+
+- Đính chính nhận định packet ở ghi chú cũ: `ShopService.openShopType3` gửi `template.id`, `iconSpec`, một số `cost`, options và cờ mới; packet **không gửi loại tiền `typeSell`**. Client vì vậy vẫn vẽ icon vàng như ảnh.
+- Khi mua, backend dùng `ShopCostPayment.charge(player.inventory, is.typeSell, is.cost)`; DB item `908` có `type_sell=3`, giá `100000`, nên giao dịch trừ ruby dù icon đang gây nhầm lẫn.
+- Repo chỉ có server source, không có client UI/renderer để đổi icon hoặc giao thức an toàn. Cần client source để hiện đúng ruby; đến lúc đó icon trong shop vẫn sai. Xem [plan SHOP-01](docs/plans/SHOP-01-nang-cap-chi-so-shop-vip-santa.md).
+
 ### 16/12/2026 · SHOP-01 · TN/SM 100% và cấp 100k ruby · Chờ xác nhận
 
 - Đồng bộ option `101` (`+#% tiềm năng, sức mạnh`) của Super Black Goku Rose (`item_shop_id=908`) lên `100` trong migration và seed. Hậu kiểm DB cho thấy giá trị đã là `100`; lệnh cập nhật có điều kiện không cần sửa thêm dòng nào.

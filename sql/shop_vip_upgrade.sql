@@ -30,7 +30,7 @@ INSERT INTO item_shop (`id`, `tab_id`, `temp_id`, `is_new`, `is_sell`, `type_sel
 (905, 55, 1686, 1, 1, 1, 150, 4028, CURRENT_TIMESTAMP),
 (906, 55, 1712, 1, 1, 1, 150, 4028, CURRENT_TIMESTAMP),
 (907, 55, 1729, 1, 1, 1, 150, 4028, CURRENT_TIMESTAMP),
-(908, 52, 1454, 1, 1, 3, 100000, 4028, CURRENT_TIMESTAMP)
+(908, 52, 1454, 1, 1, 0, 10000000, 4028, CURRENT_TIMESTAMP)
 ON DUPLICATE KEY UPDATE
   `tab_id` = VALUES(`tab_id`),
   `temp_id` = VALUES(`temp_id`),
@@ -150,7 +150,7 @@ INSERT INTO item_shop_option (`item_shop_id`, `option_id`, `param`) VALUES
 (886, 103, 30),
 (886, 101, 15);
 
--- Cải trang Super Black Goku Rose: 100.000 ruby; mọi chỉ số số học >= 60.
+-- Cải trang Super Black Goku Rose: 10.000.000 vàng; mọi chỉ số số học >= 60.
 DELETE FROM item_shop_option WHERE `item_shop_id` = 908;
 INSERT INTO item_shop_option (`item_shop_id`, `option_id`, `param`) VALUES
 (908, 50, 100),
