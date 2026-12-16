@@ -4,6 +4,12 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · DETU-01 · Sửa thân/chân đệ tử bị tách · Chờ xác nhận client
+
+- Ảnh client cho thấy đầu Lân Sấm lớn nhưng thân/chân nhỏ và nhìn rời. Tăng frame thân `88×88`→`112×112`, chân `108×64`→`144×88`; giữ đầu `112×132`. Tạo icon mới `16031–16061` để tránh ảnh cũ trong cache và tăng `DataGame.vsData` lên `11`.
+- Cập nhật part rows `1689–1691`, seed/migration/rollback và test packet PNG. DB `nroblackgoku`: migration chạy lặp, rollback về trạng thái rỗng đã lưu, reapply lặp vẫn còn đúng 3 mapping mới. Không sửa pet/skill hay protocol ngoài version part.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 4015 assertions`; symlink traversal bỏ qua trên Windows, lỗi JDBC/persistence trong log là ca mô phỏng. `build.bat`: thành công, Java 17; `git diff --check`: exit 0, chỉ cảnh báo chuẩn hóa LF/CRLF. Asset sheet và preview ghép đã rà. Cần restart server/client để xác nhận render thực tế. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
 ### 16/12/2026 · DETU-01 · Chia trang menu đệ tử bị trống · Chờ xác nhận client
 
 - Ảnh client cho thấy khung menu mở nhưng không có chữ/nút. Menu admin tự cấp đang gửi 7 lựa chọn, menu cấp mục tiêu gửi 8; client V231 đóng gói và assembly bị obfuscate nên giới hạn hiển thị chưa xác minh trực tiếp.

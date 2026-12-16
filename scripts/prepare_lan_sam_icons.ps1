@@ -7,9 +7,9 @@ $sourceRoot = Join-Path $repoRoot 'docs/assets/de-tu-lan-sam/parts-source'
 $targetRoot = Join-Path $repoRoot 'data/icon/x4'
 
 $atlases = @(
-    @{ Name = 'head'; File = 'head-frames.png'; FirstIconId = 16000; Columns = 2; Rows = 1; FrameCount = 2; Width = 112; Height = 132 },
-    @{ Name = 'body'; File = 'body-frames.png'; FirstIconId = 16002; Columns = 4; Rows = 4; FrameCount = 16; Width = 88; Height = 88 },
-    @{ Name = 'legs'; File = 'legs-frames.png'; FirstIconId = 16018; Columns = 4; Rows = 4; FrameCount = 13; Width = 108; Height = 64 }
+    @{ Name = 'head'; File = 'head-frames.png'; FirstIconId = 16031; Columns = 2; Rows = 1; FrameCount = 2; Width = 112; Height = 132 },
+    @{ Name = 'body'; File = 'body-frames.png'; FirstIconId = 16033; Columns = 4; Rows = 4; FrameCount = 16; Width = 112; Height = 112 },
+    @{ Name = 'legs'; File = 'legs-frames.png'; FirstIconId = 16049; Columns = 4; Rows = 4; FrameCount = 13; Width = 144; Height = 88 }
 )
 
 foreach ($atlas in $atlases) {
@@ -106,9 +106,9 @@ foreach ($atlas in $atlases) {
 }
 
 $reviewGroups = @(
-    @{ Label = 'HEAD FRAMES'; FirstIconId = 16000; Count = 2; Rows = 1 },
-    @{ Label = 'BODY FRAMES'; FirstIconId = 16002; Count = 16; Rows = 4 },
-    @{ Label = 'LEG FRAMES'; FirstIconId = 16018; Count = 13; Rows = 4 }
+    @{ Label = 'HEAD FRAMES'; FirstIconId = 16031; Count = 2; Rows = 1 },
+    @{ Label = 'BODY FRAMES'; FirstIconId = 16033; Count = 16; Rows = 4 },
+    @{ Label = 'LEG FRAMES'; FirstIconId = 16049; Count = 13; Rows = 4 }
 )
 $reviewCellWidth = 200
 $reviewCellHeight = 180

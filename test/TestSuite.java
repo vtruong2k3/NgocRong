@@ -2645,8 +2645,8 @@ public final class TestSuite {
     }
 
     private static void testIconProviderAndMapAssets() throws IOException {
-        equal((byte) 10, DataGame.vsData,
-                "new disciple part assets bump the client data version to force cache refresh");
+        equal((byte) 11, DataGame.vsData,
+                "new disciple part/icon assets bump the client data version to force cache refresh");
         Path tempRoot = Files.createTempDirectory("nro-icon-provider-");
         try {
             Path x2Dir = Files.createDirectories(tempRoot.resolve("x2"));
@@ -2723,13 +2723,13 @@ public final class TestSuite {
             int[][] lanSamParts = new int[31][3];
             int partIndex = 0;
             for (int i = 0; i < 2; i++) {
-                lanSamParts[partIndex++] = new int[]{16000 + i, 112, 132};
+                lanSamParts[partIndex++] = new int[]{16031 + i, 112, 132};
             }
             for (int i = 0; i < 16; i++) {
-                lanSamParts[partIndex++] = new int[]{16002 + i, 88, 88};
+                lanSamParts[partIndex++] = new int[]{16033 + i, 112, 112};
             }
             for (int i = 0; i < 13; i++) {
-                lanSamParts[partIndex++] = new int[]{16018 + i, 108, 64};
+                lanSamParts[partIndex++] = new int[]{16049 + i, 144, 88};
             }
 
             Set<Integer> headFrameHashes = new java.util.HashSet<>();
@@ -2746,9 +2746,9 @@ public final class TestSuite {
 
                 int frameHash = Arrays.hashCode(reference.getRGB(
                         0, 0, reference.getWidth(), reference.getHeight(), null, 0, reference.getWidth()));
-                if (part[0] <= 16001) {
+                if (part[0] <= 16032) {
                     headFrameHashes.add(frameHash);
-                } else if (part[0] <= 16017) {
+                } else if (part[0] <= 16048) {
                     bodyFrameHashes.add(frameHash);
                 } else {
                     legFrameHashes.add(frameHash);
@@ -2770,15 +2770,15 @@ public final class TestSuite {
             equal(13, legFrameHashes.size(), "all 13 Lân Sấm leg animation frames have distinct art");
 
             String seedSql = Files.readString(Path.of("nro.sql"));
-            check(seedSql.contains("(1689, 0, '[[16000,-1,-21],[16001,-1,-22],[2955,0,0]]')"),
+            check(seedSql.contains("(1689, 0, '[[16031,-1,-21],[16032,-1,-22],[2955,0,0]]')"),
                     "seed SQL maps the two head frames and empty sentinel");
-            check(seedSql.contains("(1690, 1, '[[16002,0,-8]"),
+            check(seedSql.contains("(1690, 1, '[[16033,0,-8]"),
                     "seed SQL maps the first body frame to the dedicated body part");
-            check(seedSql.contains("[16017,-2,-10],[2955,0,0]]')"),
+            check(seedSql.contains("[16048,-2,-10],[2955,0,0]]')"),
                     "seed SQL maps all body frames and empty sentinel");
-            check(seedSql.contains("(1691, 2, '[[16018,5,1]"),
+            check(seedSql.contains("(1691, 2, '[[16049,5,1]"),
                     "seed SQL maps the first leg frame to the dedicated leg part");
-            check(seedSql.contains("[16030,-5,-7],[2954,0,0]]')"),
+            check(seedSql.contains("[16061,-5,-7],[2954,0,0]]')"),
                     "seed SQL maps all leg frames and empty sentinel");
 
             DataGame.sendIcon(null, 6);
@@ -2798,7 +2798,7 @@ public final class TestSuite {
                 check(versionMessage != null, "DataGame sends the current data version to the client");
                 try (DataInputStream dis = versionMessage.reader()) {
                     equal((byte) 4, dis.readByte(), "client version packet carries the version subcommand");
-                    equal((byte) 10, dis.readByte(), "client version packet advertises data version 10");
+                    equal((byte) 11, dis.readByte(), "client version packet advertises data version 11");
                 }
 
                 captured.set(null);
@@ -2818,17 +2818,41 @@ public final class TestSuite {
                 }
 
                 captured.set(null);
-                DataGame.sendIcon(session, 16000);
+                DataGame.sendIcon(session, 16031);
                 Message lanSamSent = captured.get();
                 check(lanSamSent != null, "DataGame.sendIcon sends the Lân Sấm head part");
                 try (DataInputStream dis = lanSamSent.reader()) {
-                    equal(16000, dis.readInt(), "Lân Sấm packet carries the head icon ID");
+                    equal(16031, dis.readInt(), "Lân Sấm packet carries the new head icon ID");
                     int pngLen = dis.readInt();
                     byte[] payload = new byte[pngLen];
                     dis.readFully(payload);
                     BufferedImage sentImg = ImageIO.read(new ByteArrayInputStream(payload));
                     check(sentImg != null && sentImg.getWidth() == 56 && sentImg.getHeight() == 66,
                             "Lân Sấm head packet contains the scaled 56x66 PNG");
+                }
+
+                captured.set(null);
+                DataGame.sendIcon(session, 16033);
+                try (DataInputStream dis = captured.get().reader()) {
+                    equal(16033, dis.readInt(), "Lân Sấm packet carries the new body icon ID");
+                    int pngLen = dis.readInt();
+                    byte[] payload = new byte[pngLen];
+                    dis.readFully(payload);
+                    BufferedImage sentImg = ImageIO.read(new ByteArrayInputStream(payload));
+                    check(sentImg != null && sentImg.getWidth() == 56 && sentImg.getHeight() == 56,
+                            "Lân Sấm body packet contains the enlarged 56x56 PNG");
+                }
+
+                captured.set(null);
+                DataGame.sendIcon(session, 16049);
+                try (DataInputStream dis = captured.get().reader()) {
+                    equal(16049, dis.readInt(), "Lân Sấm packet carries the new leg icon ID");
+                    int pngLen = dis.readInt();
+                    byte[] payload = new byte[pngLen];
+                    dis.readFully(payload);
+                    BufferedImage sentImg = ImageIO.read(new ByteArrayInputStream(payload));
+                    check(sentImg != null && sentImg.getWidth() == 72 && sentImg.getHeight() == 44,
+                            "Lân Sấm leg packet contains the enlarged 72x44 PNG");
                 }
 
                 captured.set(null);
