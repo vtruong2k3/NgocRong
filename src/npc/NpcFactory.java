@@ -81,6 +81,7 @@ import java.util.HashMap;
 import map.Service.ChangeMapService;
 
 import player.Player;
+import player.Pet;
 import item.Item;
 import matches.PVPService;
 import server.Client;
@@ -506,10 +507,31 @@ public class NpcFactory {
                             Service.gI().sendThongBao(player, "Không tìm thấy người chơi mục tiêu");
                             break;
                         }
-                        if (select >= 0 && select <= 5) {
+                        if (select >= 0 && select <= 3) {
                             PetService.gI().grantPetToTargetForAdmin(player, target, (byte) select);
-                        } else if (select == 6) {
-                            PetService.gI().grantMabuEggToTargetForAdmin(player, target);
+                        } else if (select == 4) {
+                            openAdminTargetPetMoreMenu(player, target);
+                        }
+                    }
+                    case ConstNpc.MENU_ADMIN_TARGET_PET_MORE -> {
+                        Object targetObj = consumeMenuObject(player);
+                        if (!player.isAdmin()) {
+                            Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
+                            break;
+                        }
+                        if (!(targetObj instanceof Player target)) {
+                            Service.gI().sendThongBao(player, "Không tìm thấy người chơi mục tiêu");
+                            break;
+                        }
+                        if (target.beforeDispose || target.nPoint == null) {
+                            Service.gI().sendThongBao(player, "Người chơi không tồn tại hoặc đang offline");
+                            break;
+                        }
+                        switch (select) {
+                            case 0 -> PetService.gI().grantPetToTargetForAdmin(player, target, (byte) 4);
+                            case 1 -> PetService.gI().grantPetToTargetForAdmin(player, target, Pet.TYPE_VIP);
+                            case 2 -> PetService.gI().grantMabuEggToTargetForAdmin(player, target);
+                            case 3 -> openAdminTargetPetMenu(player, target);
                         }
                     }
                     case ConstNpc.OTT -> {
@@ -626,14 +648,7 @@ public class NpcFactory {
                                 InventoryService.gI().sendItemBags(player);
                             }
                             case 1 -> {
-                                String petSummary = player.pet == null
-                                        ? "Hiện tại: chưa có đệ tử"
-                                        : "Hiện tại: " + player.pet.name.replace("$", "") + " ("
-                                                + PetService.getPetTypeDisplayName(player.pet.typePet) + ")";
-                                NpcService.gI().createMenuConMeo(player, ConstNpc.MENU_ADMIN_PET, -1,
-                                        "|0|Chọn loại đệ tử muốn nhận\n" + petSummary,
-                                        "Đệ tử\nthường", "Đệ tử\nMabư", "Đệ tử\nBeerus", "Đệ tử\nBlack Goku",
-                                        "Black Goku\nRose", "Vô Cực\nHắc Thần", "Đóng");
+                                openAdminPetMenu(player);
                             }
                             case 2 -> {
                                 if (player.isAdmin()) {
@@ -652,8 +667,21 @@ public class NpcFactory {
                             Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                             break;
                         }
-                        if (select >= 0 && select <= 5) {
+                        if (select >= 0 && select <= 3) {
                             PetService.gI().grantPetForAdmin(player, (byte) select);
+                        } else if (select == 4) {
+                            openAdminPetMoreMenu(player);
+                        }
+                    }
+                    case ConstNpc.MENU_ADMIN_PET_MORE -> {
+                        if (!player.isAdmin()) {
+                            Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
+                            break;
+                        }
+                        switch (select) {
+                            case 0 -> PetService.gI().grantPetForAdmin(player, (byte) 4);
+                            case 1 -> PetService.gI().grantPetForAdmin(player, Pet.TYPE_VIP);
+                            case 2 -> openAdminPetMenu(player);
                         }
                     }
                     case ConstNpc.CONFIRM_DISSOLUTION_CLAN -> {
@@ -897,8 +925,53 @@ public class NpcFactory {
                 "|0|Cấp đệ tử / trứng cho " + target.name + "\n" + petSummary + " | " + eggSummary,
                 new String[]{
                     "Đệ tử\nthường", "Đệ tử\nMabư", "Đệ tử\nBeerus",
-                    "Đệ tử\nBlack Goku", "Black Goku\nRose", "Vô Cực\nHắc Thần",
-                    "Phát Trứng\nMabư", "Đóng"
+                    "Đệ tử\nBlack Goku", "Xem thêm\nđệ tử", "Đóng"
+                },
+                target);
+    }
+
+    private static void openAdminPetMenu(Player admin) {
+        String petSummary = admin.pet == null
+                ? "Hiện tại: chưa có đệ tử"
+                : "Hiện tại: " + admin.pet.name.replace("$", "") + " ("
+                        + PetService.getPetTypeDisplayName(admin.pet.typePet) + ")";
+        NpcService.gI().createMenuConMeo(admin, ConstNpc.MENU_ADMIN_PET, -1,
+                "|0|Chọn loại đệ tử muốn nhận\n" + petSummary,
+                "Đệ tử\nthường", "Đệ tử\nMabư", "Đệ tử\nBeerus",
+                "Đệ tử\nBlack Goku", "Xem thêm\nđệ tử", "Đóng");
+    }
+
+    private static void openAdminPetMoreMenu(Player admin) {
+        String petSummary = admin.pet == null
+                ? "Hiện tại: chưa có đệ tử"
+                : "Hiện tại: " + admin.pet.name.replace("$", "") + " ("
+                        + PetService.getPetTypeDisplayName(admin.pet.typePet) + ")";
+        NpcService.gI().createMenuConMeo(admin, ConstNpc.MENU_ADMIN_PET_MORE, -1,
+                "|0|Các đệ tử cấp cao\n" + petSummary,
+                "Black Goku\nRose", "Vô Cực\nHắc Thần", "Quay lại", "Đóng");
+    }
+
+    private static void openAdminTargetPetMoreMenu(Player admin, Player target) {
+        if (admin == null || !admin.isAdmin()) {
+            if (admin != null) {
+                Service.gI().sendThongBao(admin, "Không đủ quyền hạn!");
+            }
+            return;
+        }
+        if (target == null || target.beforeDispose || target.nPoint == null) {
+            Service.gI().sendThongBao(admin, "Người chơi không tồn tại hoặc đang offline");
+            return;
+        }
+        String petSummary = target.pet == null
+                ? "Đệ hiện tại: chưa có"
+                : "Đệ hiện tại: " + target.pet.name.replace("$", "") + " ("
+                        + PetService.getPetTypeDisplayName(target.pet.typePet) + ")";
+        String eggSummary = target.mabuEgg == null ? "Trứng Mabư: chưa có" : "Trứng Mabư: đang ấp";
+        NpcService.gI().createMenuConMeo(admin, ConstNpc.MENU_ADMIN_TARGET_PET_MORE, -1,
+                "|0|Cấp đệ tử / trứng cho " + target.name + "\n" + petSummary + " | " + eggSummary,
+                new String[]{
+                    "Black Goku\nRose", "Vô Cực\nHắc Thần", "Phát Trứng\nMabư",
+                    "Quay lại", "Đóng"
                 },
                 target);
     }

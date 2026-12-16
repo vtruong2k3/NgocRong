@@ -4,6 +4,12 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · DETU-01 · Chia trang menu đệ tử bị trống · Chờ xác nhận client
+
+- Ảnh client cho thấy khung menu mở nhưng không có chữ/nút. Menu admin tự cấp đang gửi 7 lựa chọn, menu cấp mục tiêu gửi 8; client V231 đóng gói và assembly bị obfuscate nên giới hạn hiển thị chưa xác minh trực tiếp.
+- Chia menu thành trang tối đa 6 lựa chọn: trang đầu bốn loại đệ phổ biến + Xem thêm + Đóng; trang phụ có Rose/VIP và Quay lại/Đóng; menu mục tiêu có thêm Trứng Mabư. Giữ đúng người chơi mục tiêu khi chuyển trang.
+- Test suite đạt PASS 4011 assertions; symlink traversal bị bỏ qua trên Windows, lỗi JDBC/persistence là log mô phỏng. Build Java 17 thành công, JAR mới ở dist/NgocRongOnline.jar. Cần restart server, mở lại menu và xác nhận panel client có chữ/nút. Xem plan DETU-01.
+
 ### 16/12/2026 · DETU-01 · Thêm đệ VIP vào menu admin · Chờ xác nhận client
 
 - Rà toàn bộ cấu hình đệ Vô Cực Hắc Thần: type 5, tên/part, 5 kỹ năng, chỉ số combat, AI Khiên, bonus hợp thể, thưởng TN/SM và lưu/nạp qua PlayerDAO/NTTSqlFetcher. Backend đã đủ; thiếu lựa chọn pet type 5 trong hai menu admin.

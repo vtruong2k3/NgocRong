@@ -2923,8 +2923,11 @@ public final class TestSuite {
             player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
             conMeo.confirmMenu(player, 5);
             check(player.pet == null, "non-admin cannot receive VIP pet from MENU_ADMIN_PET");
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET_MORE);
+            conMeo.confirmMenu(player, 1);
+            check(player.pet == null, "non-admin cannot receive VIP pet from MENU_ADMIN_PET_MORE");
 
-            // 2. Valid admin clicking "Đệ tử" opens MENU_ADMIN_PET listing all 6 types + Close
+            // 2. Admin's first page is kept to six choices and links to the VIP page.
             session.isAdmin = true;
             outbound.clear();
             player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN);
@@ -2937,17 +2940,32 @@ public final class TestSuite {
                 equal((short) ConstNpc.CON_MEO, dis.readShort(), "menu owned by CON_MEO");
                 String say = dis.readUTF();
                 check(say.contains("Chọn loại đệ tử"), "menu prompt instructs admin to choose pet type");
-                equal((byte) 7, dis.readByte(), "menu displays all 6 pet types plus Close");
+                equal((byte) 6, dis.readByte(), "first admin pet page has at most 6 options");
                 equal("Đệ tử\nthường", dis.readUTF(), "option 0 is normal pet");
                 equal("Đệ tử\nMabư", dis.readUTF(), "option 1 is Mabu pet");
                 equal("Đệ tử\nBeerus", dis.readUTF(), "option 2 is Beerus pet");
                 equal("Đệ tử\nBlack Goku", dis.readUTF(), "option 3 is Black Goku pet");
-                equal("Black Goku\nRose", dis.readUTF(), "option 4 is Black Goku Rose pet");
-                equal("Vô Cực\nHắc Thần", dis.readUTF(), "option 5 is VIP pet");
-                equal("Đóng", dis.readUTF(), "option 6 closes menu");
+                equal("Xem thêm\nđệ tử", dis.readUTF(), "option 4 opens advanced pet page");
+                equal("Đóng", dis.readUTF(), "option 5 closes menu");
             }
 
-            // 3. Admin selects each pet type 0..5, replacing fused previous pet safely and spawning immediately in zone
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+            conMeo.confirmMenu(player, 4);
+            equal(ConstNpc.MENU_ADMIN_PET_MORE, player.idMark.getIndexMenu(),
+                    "admin opens MENU_ADMIN_PET_MORE");
+            Message moreMenuMsg = outbound.stream().filter(m -> m.command == 32).reduce((first, second) -> second).orElse(null);
+            check(moreMenuMsg != null, "advanced admin pet menu packet sent");
+            try (DataInputStream dis = moreMenuMsg.reader()) {
+                equal((short) ConstNpc.CON_MEO, dis.readShort(), "advanced menu owned by CON_MEO");
+                check(dis.readUTF().contains("Các đệ tử cấp cao"), "advanced menu title is present");
+                equal((byte) 4, dis.readByte(), "advanced admin pet page has at most 6 options");
+                equal("Black Goku\nRose", dis.readUTF(), "advanced option 0 is Black Goku Rose");
+                equal("Vô Cực\nHắc Thần", dis.readUTF(), "advanced option 1 is VIP pet");
+                equal("Quay lại", dis.readUTF(), "advanced option 2 returns to first page");
+                equal("Đóng", dis.readUTF(), "advanced option 3 closes menu");
+            }
+
+            // 3. Admin selects each pet type, replacing fused previous pet safely and spawning immediately in zone.
             map.Map testMap = new map.Map(0, "LangAru", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
                     new int[1][1], new int[0], 1, 15, new ArrayList<>());
             Zone testZone = testMap.zones.get(0);
@@ -2965,8 +2983,17 @@ public final class TestSuite {
                     player.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
                 }
                 outbound.clear();
-                player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
-                conMeo.confirmMenu(player, select);
+                if (select <= 3) {
+                    player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+                    conMeo.confirmMenu(player, select);
+                } else {
+                    player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+                    conMeo.confirmMenu(player, 4);
+                    equal(ConstNpc.MENU_ADMIN_PET_MORE, player.idMark.getIndexMenu(),
+                            "advanced page opened before granting pet type " + expectedTypes[select]);
+                    player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET_MORE);
+                    conMeo.confirmMenu(player, select - 4);
+                }
                 Pet current = player.pet;
                 check(current != null, "pet created for admin option " + select);
                 equal(expectedTypes[select], current.typePet, "pet type matches selection " + select);
@@ -3006,12 +3033,27 @@ public final class TestSuite {
                 previous = current;
             }
 
-            // 4. Selecting Close (6) or out-of-range index leaves existing pet intact
+            // 4. Back, Close, and out-of-range indices preserve the current pet.
             Pet keepPet = player.pet;
             player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
-            conMeo.confirmMenu(player, 6);
+            conMeo.confirmMenu(player, 4);
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET_MORE);
+            conMeo.confirmMenu(player, 2);
+            equal(ConstNpc.MENU_ADMIN_PET, player.idMark.getIndexMenu(), "advanced page returns to first page");
+            check(player.pet == keepPet && !keepPet.beforeDispose && keepPet.nPoint != null,
+                    "Back leaves current pet untouched");
+
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+            conMeo.confirmMenu(player, 5);
             check(player.pet == keepPet && !keepPet.beforeDispose && keepPet.nPoint != null,
                     "Close option leaves current pet untouched");
+
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
+            conMeo.confirmMenu(player, 4);
+            player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET_MORE);
+            conMeo.confirmMenu(player, 3);
+            check(player.pet == keepPet && !keepPet.beforeDispose && keepPet.nPoint != null,
+                    "advanced Close option leaves current pet untouched");
 
             player.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_PET);
             conMeo.confirmMenu(player, -1);
@@ -3100,6 +3142,10 @@ public final class TestSuite {
             admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
             conMeo.confirmMenu(admin, 5);
             check(target.pet == null, "non-admin cannot grant VIP pet to target");
+            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
+            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET_MORE);
+            conMeo.confirmMenu(admin, 1);
+            check(target.pet == null, "non-admin cannot grant VIP pet from target advanced page");
 
             // 2. Valid admin searches user via Input.FIND_PLAYER and clicks "Cấp đệ tử" (select=5)
             adminSession.isAdmin = true;
@@ -3131,13 +3177,12 @@ public final class TestSuite {
             try (DataInputStream dis = targetMenuMsg.reader()) {
                 dis.readShort();
                 check(dis.readUTF().contains(target.name), "target menu shows target player name");
-                equal((byte) 8, dis.readByte(), "target menu has 6 pet types + egg + Close");
-                for (int i = 0; i < 5; i++) {
+                equal((byte) 6, dis.readByte(), "first target pet page has at most 6 options");
+                for (int i = 0; i < 4; i++) {
                     dis.readUTF();
                 }
-                equal("Vô Cực\nHắc Thần", dis.readUTF(), "option 5 is VIP pet");
-                equal("Phát Trứng\nMabư", dis.readUTF(), "option 6 is Mabu Egg grant");
-                equal("Đóng", dis.readUTF(), "option 7 closes target menu");
+                equal("Xem thêm\nđệ tử", dis.readUTF(), "option 4 opens advanced target page");
+                equal("Đóng", dis.readUTF(), "option 5 closes target menu");
             }
 
             // 3. Direct SubMenuService.BUFF_PET entry opens same MENU_ADMIN_TARGET_PET
@@ -3146,10 +3191,28 @@ public final class TestSuite {
             equal(ConstNpc.MENU_ADMIN_TARGET_PET, admin.idMark.getIndexMenu(),
                     "SubMenuService.BUFF_PET opens MENU_ADMIN_TARGET_PET");
 
-            // Grant VIP pet (select=5) to target; type 5 must not collide with Mabu Egg.
-            conMeo.confirmMenu(admin, 5);
+            // Advanced target page contains Rose, VIP, Egg, Back, and Close.
+            adminOutbound.clear();
+            conMeo.confirmMenu(admin, 4);
+            equal(ConstNpc.MENU_ADMIN_TARGET_PET_MORE, admin.idMark.getIndexMenu(),
+                    "target menu opens MENU_ADMIN_TARGET_PET_MORE");
+            Message targetMoreMenuMsg = adminOutbound.stream().filter(m -> m.command == 32).findFirst().orElse(null);
+            check(targetMoreMenuMsg != null, "advanced target menu packet sent");
+            try (DataInputStream dis = targetMoreMenuMsg.reader()) {
+                dis.readShort();
+                check(dis.readUTF().contains(target.name), "advanced target menu retains target name");
+                equal((byte) 5, dis.readByte(), "advanced target page has at most 6 options");
+                equal("Black Goku\nRose", dis.readUTF(), "advanced target option 0 is Rose");
+                equal("Vô Cực\nHắc Thần", dis.readUTF(), "advanced target option 1 is VIP");
+                equal("Phát Trứng\nMabư", dis.readUTF(), "advanced target option 2 is Mabu Egg");
+                equal("Quay lại", dis.readUTF(), "advanced target option 3 returns to first page");
+                equal("Đóng", dis.readUTF(), "advanced target option 4 closes menu");
+            }
+
+            // Grant VIP pet (advanced-page select=1) to target.
+            conMeo.confirmMenu(admin, 1);
             check(target.pet != null && target.pet.typePet == Pet.TYPE_VIP,
-                    "admin grants VIP pet to target using menu option 5");
+                    "admin grants VIP pet to target from the advanced page");
             equal("$" + Pet.VIP_NAME, target.pet.name, "target receives VIP display name");
             equal(Pet.VIP_HEAD_PART, target.pet.getHead(), "target VIP pet uses custom head part");
             equal(Pet.VIP_BODY_PART, target.pet.getBody(), "target VIP pet uses custom body part");
@@ -3168,29 +3231,44 @@ public final class TestSuite {
                         "target VIP skill slot " + (i + 1) + " is fixed");
             }
 
+            NpcFactory.openAdminTargetPetMenu(admin, target);
+            conMeo.confirmMenu(admin, 4);
+            conMeo.confirmMenu(admin, 3);
+            equal(ConstNpc.MENU_ADMIN_TARGET_PET, admin.idMark.getIndexMenu(),
+                    "target advanced Back returns to first page");
+            check(target.pet.typePet == Pet.TYPE_VIP, "target Back does not replace VIP pet");
+
+            conMeo.confirmMenu(admin, 4);
+            conMeo.confirmMenu(admin, 0);
+            check(target.pet != null && target.pet.typePet == 4,
+                    "advanced target page still grants Black Goku Rose at option 0");
+
             // Grant Beerus pet (select=2) to target
-            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
-            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
+            SubMenuService.gI().controller(admin, (int) target.id, SubMenuService.BUFF_PET);
             conMeo.confirmMenu(admin, 2);
             check(target.pet != null && target.pet.typePet == 2, "admin grants Beerus pet to target");
             equal(ConstPlayer.XAYDA, target.pet.gender, "granted pet matches target gender");
 
             // One-shot clear prevents duplicate action when menu already consumed
-            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
-            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
-            conMeo.confirmMenu(admin, 7); // Close
+            NpcFactory.openAdminTargetPetMenu(admin, target);
+            conMeo.confirmMenu(admin, 5); // First-page Close
             equal((byte) 2, target.pet.typePet, "Close leaves target pet unchanged");
 
+            NpcFactory.openAdminTargetPetMenu(admin, target);
+            conMeo.confirmMenu(admin, 4);
+            conMeo.confirmMenu(admin, 4); // Advanced-page Close
+            equal((byte) 2, target.pet.typePet, "advanced Close leaves target pet unchanged");
+
             // 4. Grant Mabu Egg (568) fails gracefully when bag full (0 empty slots), succeeds with 1 empty slot
-            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
-            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
-            conMeo.confirmMenu(admin, 6);
+            NpcFactory.openAdminTargetPetMenu(admin, target);
+            conMeo.confirmMenu(admin, 4);
+            conMeo.confirmMenu(admin, 2);
             equal(null, UseItem.gI().finditem(target, 568), "full bag rejects egg grant cleanly");
 
             giveEmptyBagSlots(target, 2);
-            NpcFactory.PLAYERID_OBJECT.put(admin.id, target);
-            admin.idMark.setIndexMenu(ConstNpc.MENU_ADMIN_TARGET_PET);
-            conMeo.confirmMenu(admin, 6);
+            NpcFactory.openAdminTargetPetMenu(admin, target);
+            conMeo.confirmMenu(admin, 4);
+            conMeo.confirmMenu(admin, 2);
             Item eggInBag = UseItem.gI().finditem(target, 568);
             check(eggInBag != null && eggInBag.quantity == 1, "target receives 1 Mabu Egg (568)");
 
