@@ -1,6 +1,7 @@
 package player;
 import item.Item;
 import mob.Mob;
+import mob.MobPoint;
 import services.ItemService;
 import player.Service.PlayerService;
 import services.Service;
@@ -145,8 +146,8 @@ public class EffectSkin {
                 int param = this.player.nPoint.tlHutHpMpXQ;
                 if (param > 0) {
                     if (!this.player.isDie() && Util.canDoWithTime(lastTimeXenHutHpKi, 5000)) {
-                        int hpHut = 0;
-                        int mpHut = 0;
+                        long hpHut = 0;
+                        long mpHut = 0;
                         List<Player> players = new ArrayList<>();
                         List<Player> playersMap = this.player.zone.getNotBosses();
                         for (Player pl : playersMap) {
@@ -159,24 +160,20 @@ public class EffectSkin {
                         for (Mob mob : this.player.zone.mobs) {
                             if (mob.point.gethp() > 1) {
                                 if (Util.getDistance(this.player, mob) <= 200) {
-                                    int subHp = mob.point.getHpFull() * param / 100;
-                                    if (subHp >= mob.point.gethp()) {
-                                        subHp = mob.point.gethp() - 1;
+                                    int subHp = MobPoint.calculateHpDrain(
+                                            mob.point.getHpFull(), mob.point.gethp(), param);
+                                    if (subHp > 0) {
+                                        hpHut += subHp;
+                                        mob.injured(null, subHp, false);
                                     }
-                                    hpHut += subHp;
-                                    mob.injured(null, subHp, false);
                                 }
                             }
                         }
                         for (Player pl : players) {
-                            int subHp = (int) ((long) pl.nPoint.hpMax * param / 100);
-                            int subMp = (int) ((long) pl.nPoint.mpMax * param / 100);
-                            if (subHp >= pl.nPoint.hp) {
-                                subHp = pl.nPoint.hp - 1;
-                            }
-                            if (subMp >= pl.nPoint.mp) {
-                                subMp = pl.nPoint.mp - 1;
-                            }
+                            int subHp = MobPoint.calculateHpDrain(
+                                    pl.nPoint.hpMax, pl.nPoint.hp, param);
+                            int subMp = MobPoint.calculateHpDrain(
+                                    pl.nPoint.mpMax, pl.nPoint.mp, param);
                             hpHut += subHp;
                             mpHut += subMp;
                             PlayerService.gI().sendInfoHpMpMoney(pl);

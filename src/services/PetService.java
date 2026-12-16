@@ -6,6 +6,9 @@ import player.Pet;
 import player.Player;
 import map.Service.ChangeMapService;
 import player.Service.InventoryService;
+import java.util.ArrayList;
+import java.util.List;
+import skill.Skill;
 import utils.SkillUtil;
 import utils.Util;
 
@@ -18,7 +21,8 @@ public class PetService {
         "Mabư",
         "Beerus",
         "Black Goku",
-        "Black Goku Rose"
+        "Black Goku Rose",
+        Pet.VIP_NAME
     };
 
     private static PetService instance;
@@ -94,7 +98,7 @@ public class PetService {
     }
 
     /**
-     * Replaces any existing pet cleanly and immediately spawns the chosen pet type (0..4) for an admin.
+     * Replaces any existing pet cleanly and immediately spawns the chosen pet type (0..5) for an admin.
      */
     public boolean grantPetForAdmin(Player player, byte typePet) {
         if (player == null || !player.isAdmin()) {
@@ -104,7 +108,7 @@ public class PetService {
     }
 
     /**
-     * Grants or replaces the chosen pet type (0..4) on a target player when requested by a valid admin.
+     * Grants or replaces the chosen pet type (0..5) on a target player when requested by a valid admin.
      */
     public boolean grantPetToTargetForAdmin(Player admin, Player target, byte typePet) {
         if (admin == null || !admin.isAdmin()) {
@@ -171,6 +175,10 @@ public class PetService {
         if (player == null || typePet < 0 || typePet >= PET_TYPE_LABELS.length) {
             return false;
         }
+        List<Skill> vipSkills = typePet == Pet.TYPE_VIP ? createVipPetSkills() : null;
+        if (typePet == Pet.TYPE_VIP && vipSkills == null) {
+            return false;
+        }
         byte normalizedGender = (byte) (gender >= 0 && gender <= 2
                 ? gender
                 : (player.gender >= 0 && player.gender <= 2 ? player.gender : 0));
@@ -188,7 +196,11 @@ public class PetService {
                 player.pet.dispose();
                 player.pet = null;
             }
-            createNewPet(player, typePet == 1, typePet == 2, typePet == 3, typePet == 4, normalizedGender);
+            createNewPet(player, typePet == 1, typePet == 2, typePet == 3,
+                    typePet == 4 || typePet == Pet.TYPE_VIP, normalizedGender);
+            if (typePet == Pet.TYPE_VIP && !configureVipPet(player.pet, vipSkills)) {
+                return false;
+            }
             if (player.zone != null && player.pet != null) {
                 player.pet.joinMapMaster();
             }
@@ -198,9 +210,71 @@ public class PetService {
             Service.gI().sendThongBao(player, "Đã nhận đệ tử " + PET_TYPE_LABELS[typePet]);
             if (player.pet != null && player.zone != null && player.zone.equals(player.pet.zone)) {
                 Service.gI().chatJustForMe(player, player.pet,
-                        typePet == 0 ? "Xin hãy thu nhận làm đệ tử" : "Oa oa oa...");
+                        typePet == 0 ? "Xin hãy thu nhận làm đệ tử"
+                                : typePet == Pet.TYPE_VIP ? "Sức mạnh Vô Cực đã thức tỉnh!" : "Oa oa oa...");
             }
         }
+        return true;
+    }
+
+    public static List<Skill> createVipPetSkills() {
+        byte[] skillIds = {
+            Skill.DRAGON,
+            Skill.KAMEJOKO,
+            Skill.THAI_DUONG_HA_SAN,
+            Skill.BIEN_KHI,
+            Skill.KHIEN_NANG_LUONG
+        };
+        List<Skill> skills = new ArrayList<>(7);
+        for (byte skillId : skillIds) {
+            Skill skill = SkillUtil.createSkill(skillId, 1);
+            if (skill == null) {
+                skills.forEach(Skill::dispose);
+                return null;
+            }
+            if (skillId == Skill.KAMEJOKO) {
+                skill.coolDown = 1000;
+            }
+            skills.add(skill);
+        }
+        skills.add(SkillUtil.createSkillLevel0(-1));
+        skills.add(SkillUtil.createSkillLevel0(-1));
+        return skills;
+    }
+
+    public static boolean configureVipPet(Pet pet, List<Skill> skills) {
+        if (pet == null || pet.master == null || pet.playerSkill == null || pet.nPoint == null
+                || skills == null || skills.size() < 7) {
+            return false;
+        }
+        byte[] expectedSkillIds = {
+            Skill.DRAGON,
+            Skill.KAMEJOKO,
+            Skill.THAI_DUONG_HA_SAN,
+            Skill.BIEN_KHI,
+            Skill.KHIEN_NANG_LUONG
+        };
+        for (int i = 0; i < expectedSkillIds.length; i++) {
+            Skill skill = skills.get(i);
+            if (skill == null || skill.template == null || skill.template.id != expectedSkillIds[i]) {
+                return false;
+            }
+        }
+
+        if (pet.playerSkill.skills != null) {
+            pet.playerSkill.skills.forEach(skill -> {
+                if (skill != null) {
+                    skill.dispose();
+                }
+            });
+        }
+        pet.playerSkill.skills = new ArrayList<>(skills);
+        pet.playerSkill.skillSelect = pet.playerSkill.skills.get(0);
+        pet.typePet = Pet.TYPE_VIP;
+        pet.name = "$" + Pet.VIP_NAME;
+        pet.isTransform = false;
+        pet.nPoint.calPoint();
+        pet.nPoint.setFullHpMp();
         return true;
     }
 

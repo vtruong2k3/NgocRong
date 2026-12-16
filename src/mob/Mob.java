@@ -528,6 +528,11 @@ public class Mob {
             return list;
         }
         int mapid = player.zone.map.mapId;
+        if (mapid == DaMaiDropPolicy.MAP_ID
+                && DaMaiDropPolicy.shouldDrop(mapid, Util.nextInt(DaMaiDropPolicy.DROP_DENOMINATOR))) {
+            list.add(new ItemMap(zone, DaMaiDropPolicy.ITEM_TEMP_ID, 1, x, yEnd,
+                    DaMaiDropPolicy.getLootOwnerId(player)));
+        }
         //========================Capsul Kì Bí========================
         if (player.itemTime.isUseMayDo
                 && (Util.isTrue(20, 100))

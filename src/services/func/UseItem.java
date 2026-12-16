@@ -27,6 +27,7 @@ import map.ItemMap;
 import map.Zone;
 import player.Inventory;
 import map.Service.NpcService;
+import player.Pet;
 import player.Player;
 import skill.Skill;
 import network.Message;
@@ -752,6 +753,10 @@ public class UseItem {
                             case 1758: {
                                 Player player = pl;
                                 if (player.pet != null) {
+                                    if (player.pet.typePet == Pet.TYPE_VIP) {
+                                        Service.gI().sendThongBao(player, "Kỹ năng của đệ tử VIP đã được cố định");
+                                        break;
+                                    }
                                     InventoryService.gI().subQuantityItemsBag(pl, item, 1);
                                     if (player.pet.playerSkill.skills.get(1).skillId != -1) {
                                         player.pet.openSkill2();
@@ -768,6 +773,10 @@ public class UseItem {
                             case 1759: {
                                 Player player = pl;
                                 if (player.pet != null) {
+                                    if (player.pet.typePet == Pet.TYPE_VIP) {
+                                        Service.gI().sendThongBao(player, "Kỹ năng của đệ tử VIP đã được cố định");
+                                        break;
+                                    }
                                     InventoryService.gI().subQuantityItemsBag(pl, item, 1);
                                     if (player.pet.playerSkill.skills.get(2).skillId != -1) {
                                         player.pet.openSkill3();
@@ -784,6 +793,10 @@ public class UseItem {
                             case 1760: {
                                 Player player = pl;
                                 if (player.pet != null) {
+                                    if (player.pet.typePet == Pet.TYPE_VIP) {
+                                        Service.gI().sendThongBao(player, "Kỹ năng của đệ tử VIP đã được cố định");
+                                        break;
+                                    }
                                     InventoryService.gI().subQuantityItemsBag(pl, item, 1);
                                     if (player.pet.playerSkill.skills.get(3).skillId != -1) {
                                         player.pet.openSkill4();

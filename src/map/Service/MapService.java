@@ -572,7 +572,12 @@ public class MapService {
                 || mapId == 21 || mapId == 22 || mapId == 23);
     }
 
-    public void goToMap(Player player, Zone zoneJoin) {
+    public boolean goToMap(Player player, Zone zoneJoin) {
+        int currentMapId = player.zone == null ? -1 : player.zone.map.mapId;
+        if (!MapEntryPolicy.canEnter(player, currentMapId, zoneJoin.map.mapId)) {
+            Service.gI().sendThongBao(player, "Cần ít nhất 80 tỷ sức mạnh mới vào được Mỏ Đá");
+            return false;
+        }
         Zone oldZone = player.zone;
         if (oldZone != null) {
             ChangeMapService.gI().exitMap(player);
@@ -582,5 +587,6 @@ public class MapService {
         }
         player.zone = zoneJoin;
         player.zone.addPlayer(player);
+        return true;
     }
 }

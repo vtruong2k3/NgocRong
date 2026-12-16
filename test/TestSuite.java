@@ -1,5 +1,6 @@
 import combine.CheTaoTrangBiThienSu;
 import combine.CombineService;
+import combine.NangCapDeTuVoCucHacThan;
 import boss.Boss;
 import boss.BossData;
 import boss.BossManager.BossManager;
@@ -12,6 +13,8 @@ import dungeon.TreasureUnderSea;
 import matches.The23rdMartialArtCongress.WorldMartialArtsTournament;
 import matches.tournament.WorldMartialArtsTournamentManager;
 import mob.Mob;
+import mob.MobPoint;
+import mob.DaMaiDropPolicy;
 import mob.MobEffectSkill;
 import mob.bigboss.RobotBaoVe;
 import mob.bigboss.VuaBachTuoc;
@@ -109,6 +112,7 @@ import map.ItemMap;
 import map.Zone;
 import map.Service.ChangeMapService;
 import map.Service.ItemMapService;
+import map.Service.MapEntryPolicy;
 import map.Service.NpcManager;
 import managers.PVPManager;
 import matches.PVP;
@@ -189,6 +193,11 @@ public final class TestSuite {
             testIconProviderAndMapAssets();
             testAdminPetSelectionMenu();
             testAdminTargetPetAndEggHatching();
+            testVipPetUpgradeAndCombatProfile();
+            testDaMaiMapAssetLayout();
+            testDaMaiFarmDropPolicy();
+            testLargeMobHpDamageDoesNotOverflow();
+            testDaMaiMapEntryPolicy();
             testServerAdminControlPanel();
             testBossPrepareBomAndMobDeathOnce();
             testShenronWishFlowAndRewards();
@@ -1348,10 +1357,19 @@ public final class TestSuite {
             MySession session = new MySession(client);
             player.setSession(session);
             check(!player.isAdmin(), "non-admin session denied");
+            check(!MapEntryPolicy.canEnter(player, -1, ConstMap.MAP_MO_DA_MAI),
+                    "regular low-power player remains blocked from Mỏ Đá");
             session.isAdmin = true;
             check(player.isAdmin(), "admin session accepted");
+            check(MapEntryPolicy.canEnter(player, -1, ConstMap.MAP_MO_DA_MAI),
+                    "authenticated admin bypasses Mỏ Đá power gate");
+            Pet adminPet = new Pet(player);
+            check(MapEntryPolicy.canEnter(adminPet, -1, ConstMap.MAP_MO_DA_MAI),
+                    "admin's pet can follow the admin into Mỏ Đá");
             player.setSession(null);
             check(!player.isAdmin(), "missing session denied");
+            check(!MapEntryPolicy.canEnter(player, -1, ConstMap.MAP_MO_DA_MAI),
+                    "admin gate override ends when authenticated session is removed");
         }
     }
 
@@ -2700,6 +2718,67 @@ public final class TestSuite {
             check(partImg != null && partImg.getWidth() == 112 && partImg.getHeight() == 152,
                     "real icon 545 (224x304) scales cleanly to 112x152 for zoomLevel=2");
 
+            int[][] lanSamParts = new int[31][3];
+            int partIndex = 0;
+            for (int i = 0; i < 2; i++) {
+                lanSamParts[partIndex++] = new int[]{16000 + i, 112, 132};
+            }
+            for (int i = 0; i < 16; i++) {
+                lanSamParts[partIndex++] = new int[]{16002 + i, 88, 88};
+            }
+            for (int i = 0; i < 13; i++) {
+                lanSamParts[partIndex++] = new int[]{16018 + i, 108, 64};
+            }
+
+            Set<Integer> headFrameHashes = new java.util.HashSet<>();
+            Set<Integer> bodyFrameHashes = new java.util.HashSet<>();
+            Set<Integer> legFrameHashes = new java.util.HashSet<>();
+            for (int[] part : lanSamParts) {
+                byte[] frameBytes = IconProvider.DEFAULT.loadIcon(4, part[0]);
+                check(frameBytes != null, "Lân Sấm part icon " + part[0] + " exists at x4");
+                BufferedImage reference = ImageIO.read(new ByteArrayInputStream(frameBytes));
+                check(reference != null && reference.getColorModel().hasAlpha(),
+                        "Lân Sấm part icon " + part[0] + " is a transparent PNG");
+                equal(part[1], reference.getWidth(), "Lân Sấm part icon " + part[0] + " x4 width");
+                equal(part[2], reference.getHeight(), "Lân Sấm part icon " + part[0] + " x4 height");
+
+                int frameHash = Arrays.hashCode(reference.getRGB(
+                        0, 0, reference.getWidth(), reference.getHeight(), null, 0, reference.getWidth()));
+                if (part[0] <= 16001) {
+                    headFrameHashes.add(frameHash);
+                } else if (part[0] <= 16017) {
+                    bodyFrameHashes.add(frameHash);
+                } else {
+                    legFrameHashes.add(frameHash);
+                }
+
+                for (int zoom = 1; zoom <= 3; zoom++) {
+                    byte[] scaledBytes = IconProvider.DEFAULT.loadIcon(zoom, part[0]);
+                    check(scaledBytes != null, "Lân Sấm part icon " + part[0] + " scales to zoom " + zoom);
+                    BufferedImage scaled = ImageIO.read(new ByteArrayInputStream(scaledBytes));
+                    check(scaled != null, "Lân Sấm part icon " + part[0] + " zoom " + zoom + " decodes");
+                    equal(Math.max(1, Math.round(part[1] * zoom / 4f)), scaled.getWidth(),
+                            "Lân Sấm part icon " + part[0] + " zoom " + zoom + " width");
+                    equal(Math.max(1, Math.round(part[2] * zoom / 4f)), scaled.getHeight(),
+                            "Lân Sấm part icon " + part[0] + " zoom " + zoom + " height");
+                }
+            }
+            equal(2, headFrameHashes.size(), "both Lân Sấm head animation frames have distinct art");
+            equal(16, bodyFrameHashes.size(), "all 16 Lân Sấm body animation frames have distinct art");
+            equal(13, legFrameHashes.size(), "all 13 Lân Sấm leg animation frames have distinct art");
+
+            String seedSql = Files.readString(Path.of("nro.sql"));
+            check(seedSql.contains("(1689, 0, '[[16000,-1,-21],[16001,-1,-22],[2955,0,0]]')"),
+                    "seed SQL maps the two head frames and empty sentinel");
+            check(seedSql.contains("(1690, 1, '[[16002,0,-8]"),
+                    "seed SQL maps the first body frame to the dedicated body part");
+            check(seedSql.contains("[16017,-2,-10],[2955,0,0]]')"),
+                    "seed SQL maps all body frames and empty sentinel");
+            check(seedSql.contains("(1691, 2, '[[16018,5,1]"),
+                    "seed SQL maps the first leg frame to the dedicated leg part");
+            check(seedSql.contains("[16030,-5,-7],[2954,0,0]]')"),
+                    "seed SQL maps all leg frames and empty sentinel");
+
             DataGame.sendIcon(null, 6);
             try (ServerSocket listener = new ServerSocket(0);
                  Socket client = new Socket("127.0.0.1", listener.getLocalPort());
@@ -2725,6 +2804,20 @@ public final class TestSuite {
                     BufferedImage sentImg = ImageIO.read(new ByteArrayInputStream(payload));
                     check(sentImg != null && sentImg.getWidth() == 30 && sentImg.getHeight() == 18,
                             "packet payload decodes as 30x18 PNG");
+                }
+
+                captured.set(null);
+                DataGame.sendIcon(session, 16000);
+                Message lanSamSent = captured.get();
+                check(lanSamSent != null, "DataGame.sendIcon sends the Lân Sấm head part");
+                try (DataInputStream dis = lanSamSent.reader()) {
+                    equal(16000, dis.readInt(), "Lân Sấm packet carries the head icon ID");
+                    int pngLen = dis.readInt();
+                    byte[] payload = new byte[pngLen];
+                    dis.readFully(payload);
+                    BufferedImage sentImg = ImageIO.read(new ByteArrayInputStream(payload));
+                    check(sentImg != null && sentImg.getWidth() == 56 && sentImg.getHeight() == 66,
+                            "Lân Sấm head packet contains the scaled 56x66 PNG");
                 }
 
                 captured.set(null);
@@ -2756,7 +2849,7 @@ public final class TestSuite {
             return;
         }
         Manager.NCLASS.clear();
-        int[] baseSkillIds = {0, 2, 4};
+        int[] baseSkillIds = {0, 1, 2, 4, 6, 13, 19};
         for (int c = 0; c < 3; c++) {
             NClass nClass = new NClass();
             nClass.classId = c;
@@ -2766,10 +2859,14 @@ public final class TestSuite {
                 st.id = (byte) skillId;
                 st.classId = c;
                 st.name = "Skill" + skillId;
+                st.type = (skillId == Skill.DRAGON || skillId == Skill.KAMEJOKO) ? 1 : 3;
+                st.manaUseType = 0;
                 Skill s = new Skill();
                 s.template = st;
                 s.skillId = (short) skillId;
                 s.point = 1;
+                s.manaUse = 1;
+                s.coolDown = 1000;
                 st.skillss.add(s);
                 nClass.skillTemplatess.add(st);
             }
@@ -3101,6 +3198,321 @@ public final class TestSuite {
             Manager.NPCS.clear();
             Manager.ITEM_TEMPLATES.clear();
             Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
+    }
+
+    private static void testVipPetUpgradeAndCombatProfile() throws Exception {
+        ensureDummySkillClasses();
+        installDummyTemplates();
+        while (Manager.ITEM_TEMPLATES.size() <= NangCapDeTuVoCucHacThan.DA_MAI_ID) {
+            ItemTemplate template = new ItemTemplate();
+            template.id = (short) Manager.ITEM_TEMPLATES.size();
+            template.name = "Item " + template.id;
+            template.description = "";
+            template.type = 27;
+            Manager.ITEM_TEMPLATES.add(template);
+        }
+        Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.THOI_VANG_ID).name = "Thỏi vàng";
+        Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.THOI_VANG_ID).isUpToUp = true;
+        Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.DA_MAI_ID).name = "Đá mài";
+        testVipStoneShopPurchase();
+
+        Player player = new Player();
+        player.id = 99801;
+        player.isPlayer = true;
+        check(PetService.gI().createOrReplacePet(player, (byte) 4, ConstPlayer.TRAI_DAT),
+                "test creates a Black Goku Rose pet before evolution");
+        Pet rose = player.pet;
+        rose.nPoint.hpg = 10_000;
+        rose.nPoint.mpg = 5_000;
+        rose.nPoint.dameg = 1_000;
+        rose.nPoint.defg = 100;
+        rose.nPoint.critg = 5;
+        Item preservedGear = new Item();
+        preservedGear.template = Manager.ITEM_TEMPLATES.get(500);
+        preservedGear.quantity = 1;
+        rose.inventory.itemsBody.set(0, preservedGear);
+        rose.nPoint.calPoint();
+
+        Item goldFirstStack = new Item();
+        goldFirstStack.template = Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.THOI_VANG_ID);
+        goldFirstStack.quantity = 4_000_000;
+        Item goldSecondStack = new Item();
+        goldSecondStack.template = Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.THOI_VANG_ID);
+        goldSecondStack.quantity = 5_000_000;
+        Item stone = new Item();
+        stone.template = Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.DA_MAI_ID);
+        stone.quantity = 4_000;
+        Item extraStoneStack = new Item();
+        extraStoneStack.template = Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.DA_MAI_ID);
+        extraStoneStack.quantity = 5_998;
+        player.inventory.itemsBag.add(goldFirstStack);
+        player.inventory.itemsBag.add(goldSecondStack);
+        player.inventory.itemsBag.add(stone);
+        player.inventory.itemsBag.add(extraStoneStack);
+        player.combineNew.itemsCombine.add(goldFirstStack);
+        player.combineNew.itemsCombine.add(stone);
+
+        rose.typePet = 3;
+        equal(NangCapDeTuVoCucHacThan.UpgradeResult.WRONG_PET,
+                NangCapDeTuVoCucHacThan.tryUpgrade(player), "only Black Goku Rose can evolve");
+        rose.typePet = 4;
+
+        player.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+        equal(NangCapDeTuVoCucHacThan.UpgradeResult.PET_FUSED,
+                NangCapDeTuVoCucHacThan.tryUpgrade(player), "evolution is blocked while pet is fused");
+        player.fusion.typeFusion = ConstPlayer.NON_FUSION;
+
+        player.combineNew.itemsCombine.clear();
+        equal(NangCapDeTuVoCucHacThan.UpgradeResult.INVALID_SELECTION,
+                NangCapDeTuVoCucHacThan.tryUpgrade(player), "evolution requires both selected ingredients");
+        player.combineNew.itemsCombine.add(goldFirstStack);
+        player.combineNew.itemsCombine.add(stone);
+
+        goldSecondStack.quantity = 6_000_000;
+        stone.quantity = 4_000;
+        extraStoneStack.quantity = 5_998;
+        equal(NangCapDeTuVoCucHacThan.UpgradeResult.NOT_ENOUGH_DA_MAI,
+                NangCapDeTuVoCucHacThan.tryUpgrade(player), "9,998 stones do not meet the evolution cost");
+        equal(4_000, stone.quantity, "insufficient stone cost leaves the first stone stack untouched");
+        equal(5_998, extraStoneStack.quantity, "insufficient stone cost leaves the second stone stack untouched");
+        extraStoneStack.quantity = 5_999;
+        goldSecondStack.quantity = 5_000_000;
+        equal(NangCapDeTuVoCucHacThan.UpgradeResult.NOT_ENOUGH_THOI_VANG,
+                NangCapDeTuVoCucHacThan.tryUpgrade(player), "multiple stacks are counted before charging");
+        equal(4_000_000, goldFirstStack.quantity, "insufficient cost leaves the first stack untouched");
+        equal(5_000_000, goldSecondStack.quantity, "insufficient cost leaves the second stack untouched");
+        equal(4_000, stone.quantity, "insufficient gold leaves the first stone stack untouched");
+        equal(5_999, extraStoneStack.quantity, "insufficient gold leaves the second stone stack untouched");
+
+        goldSecondStack.quantity = 6_000_000;
+        equal(NangCapDeTuVoCucHacThan.UpgradeResult.SUCCESS,
+                NangCapDeTuVoCucHacThan.tryUpgrade(player), "10 million Thỏi vàng and 9,999 stones across stacks evolve the pet");
+        check(player.pet == rose, "evolution preserves the same pet instance");
+        equal(Pet.TYPE_VIP, rose.typePet, "evolved pet is typePet 5");
+        equal("$" + Pet.VIP_NAME, rose.name, "evolved pet receives the VIP display name");
+        equal(Pet.VIP_HEAD_PART, rose.getAvatar(), "VIP pet uses the Lân Sấm avatar part");
+        equal(Pet.VIP_HEAD_PART, rose.getHead(), "VIP pet uses the Lân Sấm head part");
+        equal(Pet.VIP_BODY_PART, rose.getBody(), "VIP pet uses the Lân Sấm body part");
+        equal(Pet.VIP_LEG_PART, rose.getLeg(), "VIP pet uses the Lân Sấm leg part");
+        rose.isTransform = true;
+        equal((short) 553, rose.getHead(), "VIP transformation keeps the existing transformed head");
+        equal((short) 1628, rose.getBody(), "VIP transformation keeps the existing transformed body");
+        equal((short) 1629, rose.getLeg(), "VIP transformation keeps the existing transformed legs");
+        rose.isTransform = false;
+        check(rose.inventory.itemsBody.get(0) == preservedGear, "evolution preserves equipped pet gear");
+        check(!player.inventory.itemsBag.contains(goldFirstStack)
+                        && !player.inventory.itemsBag.contains(goldSecondStack)
+                        && !player.inventory.itemsBag.contains(stone)
+                        && !player.inventory.itemsBag.contains(extraStoneStack),
+                "successful evolution consumes the exact material total across stacks");
+
+        byte[] expectedSkills = {
+            Skill.DRAGON,
+            Skill.KAMEJOKO,
+            Skill.THAI_DUONG_HA_SAN,
+            Skill.BIEN_KHI,
+            Skill.KHIEN_NANG_LUONG
+        };
+        for (int i = 0; i < expectedSkills.length; i++) {
+            equal(expectedSkills[i], rose.playerSkill.skills.get(i).template.id,
+                    "VIP pet skill slot " + (i + 1) + " has the configured template");
+        }
+        equal(20_000, rose.nPoint.hpMax, "VIP pet receives +100% HP");
+        equal(10_000, rose.nPoint.mpMax, "VIP pet receives +100% KI");
+        equal(2_000, rose.nPoint.dame, "VIP pet receives +100% damage");
+        equal((short) 60, rose.nPoint.tlGiap, "VIP pet receives +60% armor");
+        equal(65, rose.nPoint.crit, "VIP pet receives +60 critical chance");
+        equal((byte) 10, rose.nPoint.speed, "VIP pet receives +25% movement speed");
+        equal((short) 30, rose.nPoint.getTileHutHp(false), "VIP pet receives 30% HP steal");
+        equal((short) 20, rose.nPoint.getTiLeHutMp(), "VIP pet receives 20% KI steal");
+        player.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+        rose.nPoint.calPoint();
+        equal(32_000, rose.nPoint.hpMax, "VIP pet keeps Rose's 60% HP bonus while fused");
+        equal(16_000, rose.nPoint.mpMax, "VIP pet keeps Rose's 60% KI bonus while fused");
+        equal(3_200, rose.nPoint.dame, "VIP pet keeps Rose's 60% damage bonus while fused");
+        player.fusion.typeFusion = ConstPlayer.NON_FUSION;
+        rose.nPoint.calPoint();
+
+        java.lang.reflect.Method useSkill5 = Pet.class.getDeclaredMethod("useSkill5");
+        useSkill5.setAccessible(true);
+        rose.playerIntrinsic.intrinsic = new intrinsic.Intrinsic();
+        check((boolean) useSkill5.invoke(rose), "AI can activate the fifth-slot shield skill");
+        check(rose.effectSkill.isShielding, "fifth-slot shield applies the shield effect");
+        check(!(boolean) useSkill5.invoke(rose), "AI does not recast the shield while it is active");
+
+        rose.openSkill2();
+        rose.openSkill3();
+        rose.openSkill4();
+        for (int i = 0; i < expectedSkills.length; i++) {
+            equal(expectedSkills[i], rose.playerSkill.skills.get(i).template.id,
+                    "fixed VIP skills cannot be overwritten by pet skill upgrades");
+        }
+
+        player.inventory.itemsBag.add(goldFirstStack);
+        goldFirstStack.quantity = NangCapDeTuVoCucHacThan.REQUIRED_THOI_VANG;
+        player.inventory.itemsBag.add(stone);
+        stone.quantity = NangCapDeTuVoCucHacThan.REQUIRED_DA_MAI;
+        player.combineNew.itemsCombine.clear();
+        player.combineNew.itemsCombine.add(goldFirstStack);
+        player.combineNew.itemsCombine.add(stone);
+        equal(NangCapDeTuVoCucHacThan.UpgradeResult.WRONG_PET,
+                NangCapDeTuVoCucHacThan.tryUpgrade(player), "repeated confirmation cannot charge after evolution");
+        equal(NangCapDeTuVoCucHacThan.REQUIRED_THOI_VANG, goldFirstStack.quantity,
+                "repeated confirmation preserves the second payment attempt's Thỏi vàng");
+
+        Player masterWithVipPet = new Player();
+        masterWithVipPet.isPlayer = true;
+        Pet rewardPet = new Pet(masterWithVipPet);
+        rewardPet.typePet = Pet.TYPE_VIP;
+        masterWithVipPet.pet = rewardPet;
+        services.Service.gI().addSMTN(rewardPet, (byte) 2, 100, false);
+        equal(100L, rewardPet.nPoint.power, "pet receives its regular mob reward");
+        equal(200L, masterWithVipPet.nPoint.power,
+                "VIP pet owner receives 100% additional TN/SM over the existing pet share");
+    }
+
+    private static void testDaMaiMapAssetLayout() throws IOException {
+        byte[] caveMap = Files.readAllBytes(Path.of("data", "map", "tile_map_data", "160"));
+        byte[] farmMap = Files.readAllBytes(Path.of("data", "map", "tile_map_data", "185"));
+        equal(185, ConstMap.MAP_MO_DA_MAI, "Da Mai farm uses an unused map id");
+        equal(60, farmMap[0] & 0xFF, "Da Mai cave map width matches existing cave asset");
+        equal(80, farmMap[1] & 0xFF, "Da Mai cave map height matches existing cave asset");
+        equal(4_802, farmMap.length, "Da Mai cave map has a complete 60 by 80 tile payload");
+        check(Arrays.equals(caveMap, farmMap),
+                "Da Mai uses the known-good cave terrain without modifying the original asset");
+    }
+
+    private static void testDaMaiFarmDropPolicy() {
+        int successfulRolls = 0;
+        for (int roll = 0; roll < DaMaiDropPolicy.DROP_DENOMINATOR; roll++) {
+            if (DaMaiDropPolicy.shouldDrop(DaMaiDropPolicy.MAP_ID, roll)) {
+                successfulRolls++;
+            }
+        }
+        equal(1, successfulRolls, "one of 500 uniform rolls drops a single Da Mai");
+        check(DaMaiDropPolicy.shouldDrop(DaMaiDropPolicy.MAP_ID, 0), "the winning map roll drops Da Mai");
+        check(!DaMaiDropPolicy.shouldDrop(DaMaiDropPolicy.MAP_ID, 1), "other rolls do not drop Da Mai");
+        check(!DaMaiDropPolicy.shouldDrop(DaMaiDropPolicy.MAP_ID, 500), "out-of-range rolls do not drop Da Mai");
+        check(!DaMaiDropPolicy.shouldDrop(DaMaiDropPolicy.MAP_ID, -1), "negative rolls do not drop Da Mai");
+        check(!DaMaiDropPolicy.shouldDrop(DaMaiDropPolicy.MAP_ID - 1, 0), "neighboring map does not drop Da Mai");
+        check(!DaMaiDropPolicy.shouldDrop(DaMaiDropPolicy.MAP_ID + 1, 0), "another map does not drop Da Mai");
+
+        Player owner = new Player();
+        owner.id = 99802;
+        Pet pet = new Pet(owner);
+        pet.id = 99803;
+        equal(owner.id, DaMaiDropPolicy.getLootOwnerId(owner), "player kill owns the Da Mai drop");
+        equal(owner.id, DaMaiDropPolicy.getLootOwnerId(pet), "pet kill binds the Da Mai drop to its owner");
+        equal(1439, DaMaiDropPolicy.ITEM_TEMP_ID, "farm drop uses the Da Mai item template");
+    }
+
+    private static void testLargeMobHpDamageDoesNotOverflow() {
+        Mob mob = new Mob();
+        mob.level = 21;
+        mob.pDame = 5;
+        mob.point.setHpFull(2_000_000_000);
+        boolean damageStaysInRange = true;
+        for (int i = 0; i < 100; i++) {
+            int damage = mob.point.getDameAttack();
+            if (damage < 79_999_000 || damage > 120_001_000) {
+                damageStaysInRange = false;
+                break;
+            }
+        }
+        check(damageStaysInRange, "2-billion-HP mob attack damage does not overflow or become negative");
+        equal(1_000_000_000, MobPoint.calculateHpDrain(2_000_000_000, 2_000_000_000, 50),
+                "HP drain uses long arithmetic for a 2-billion-HP mob");
+        equal(999_999_999, MobPoint.calculateHpDrain(2_000_000_000, 1_000_000_000, 75),
+                "HP drain cannot take a mob below 1 HP");
+        equal(0, MobPoint.calculateHpDrain(2_000_000_000, 1, 100),
+                "HP drain does not produce negative damage when the target is nearly empty");
+    }
+
+    private static void testDaMaiMapEntryPolicy() {
+        check(!MapEntryPolicy.canEnter(5, DaMaiDropPolicy.MAP_ID, 79_999_999_999L),
+                "Mỏ Đá rejects players one power below the requirement");
+        check(MapEntryPolicy.canEnter(5, DaMaiDropPolicy.MAP_ID, 80_000_000_000L),
+                "Mỏ Đá accepts players at the exact power requirement");
+        check(MapEntryPolicy.canEnter(5, 163, 0), "other maps keep their existing entry requirement");
+        check(MapEntryPolicy.canEnter(DaMaiDropPolicy.MAP_ID, 5, 0),
+                "players can leave Mỏ Đá after dropping below the power requirement");
+        check(MapEntryPolicy.canEnter(DaMaiDropPolicy.MAP_ID, DaMaiDropPolicy.MAP_ID, 0),
+                "players already inside can change zones after dropping below the requirement");
+
+        Player master = new Player();
+        master.nPoint.power = MapEntryPolicy.MIN_DA_MAI_POWER;
+        Pet pet = new Pet(master);
+        pet.nPoint.power = 0;
+        equal(MapEntryPolicy.MIN_DA_MAI_POWER, MapEntryPolicy.getEffectivePower(pet),
+                "pet map entry uses its owner's power so it follows the owner");
+    }
+
+    private static void testVipStoneShopPurchase() {
+        ItemTemplate goldBarTemplate = Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.THOI_VANG_ID);
+        short previousGoldBarIcon = goldBarTemplate.iconID;
+        goldBarTemplate.iconID = 4028;
+        try {
+            shop.Shop shopVip = new shop.Shop();
+            shopVip.tagName = "SHOP_VIP";
+            shopVip.typeShop = 3;
+            shop.TabShop materialsTab = new shop.TabShop();
+            materialsTab.shop = shopVip;
+            materialsTab.id = 58;
+            materialsTab.name = "Nguyên liệu";
+            shop.ItemShop stoneListing = new shop.ItemShop();
+            stoneListing.tabShop = materialsTab;
+            stoneListing.temp = Manager.ITEM_TEMPLATES.get(NangCapDeTuVoCucHacThan.DA_MAI_ID);
+            stoneListing.typeSell = 1;
+            stoneListing.cost = NangCapDeTuVoCucHacThan.SHOP_DA_MAI_THOI_VANG_COST;
+            stoneListing.iconSpec = 4028;
+            materialsTab.itemShops.add(stoneListing);
+            shopVip.tabShops.add(materialsTab);
+
+            Player buyer = new Player();
+            buyer.isPlayer = true;
+            for (int i = 0; i < 10; i++) {
+                buyer.inventory.itemsBag.add(new Item());
+            }
+            Item firstGoldStack = shopTestItem(NangCapDeTuVoCucHacThan.THOI_VANG_ID);
+            firstGoldStack.quantity = 600;
+            Item noTradeGoldStack = shopTestItem(NangCapDeTuVoCucHacThan.THOI_VANG_ID, 30, 0);
+            noTradeGoldStack.quantity = 400;
+            buyer.inventory.itemsBag.add(firstGoldStack);
+            buyer.inventory.itemsBag.add(noTradeGoldStack);
+            buyer.idMark.setShopOpen(shopVip);
+
+            equal((short) NangCapDeTuVoCucHacThan.THOI_VANG_ID,
+                    services.ItemService.gI().getItemIdByIcon((short) stoneListing.iconSpec),
+                    "VIP stone shop price icon resolves to Thỏi vàng item 457");
+            shop.ShopService.gI().buyItem(buyer, NangCapDeTuVoCucHacThan.DA_MAI_ID);
+            equal(0L, buyer.inventory.itemsBag.stream()
+                    .filter(item -> item != null && item.isNotNullItem()
+                            && item.template.id == NangCapDeTuVoCucHacThan.THOI_VANG_ID)
+                    .mapToLong(item -> item.quantity).sum(),
+                    "one stone purchase deducts exactly 1,000 Thỏi vàng across stacks");
+            equal(1L, buyer.inventory.itemsBag.stream()
+                    .filter(item -> item != null && item.isNotNullItem()
+                            && item.template.id == NangCapDeTuVoCucHacThan.DA_MAI_ID)
+                    .mapToLong(item -> item.quantity).sum(),
+                    "successful VIP shop purchase adds one Đá mài");
+
+            Player shortBuyer = new Player();
+            shortBuyer.isPlayer = true;
+            for (int i = 0; i < 10; i++) {
+                shortBuyer.inventory.itemsBag.add(new Item());
+            }
+            Item shortGoldStack = shopTestItem(NangCapDeTuVoCucHacThan.THOI_VANG_ID);
+            shortGoldStack.quantity = 999;
+            shortBuyer.inventory.itemsBag.add(shortGoldStack);
+            shortBuyer.idMark.setShopOpen(shopVip);
+            shop.ShopService.gI().buyItem(shortBuyer, NangCapDeTuVoCucHacThan.DA_MAI_ID);
+            equal(999, shortGoldStack.quantity, "failed purchase preserves insufficient Thỏi vàng");
+            check(shortBuyer.inventory.itemsBag.stream().noneMatch(item -> item != null && item.isNotNullItem()
+                            && item.template.id == NangCapDeTuVoCucHacThan.DA_MAI_ID),
+                    "failed VIP shop purchase does not grant Đá mài");
+        } finally {
+            goldBarTemplate.iconID = previousGoldBarIcon;
         }
     }
 

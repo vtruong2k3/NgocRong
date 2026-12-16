@@ -427,6 +427,16 @@ public class NPoint {
                 }
             }
         }
+        if (this.player.isPet && ((Pet) this.player).typePet == Pet.TYPE_VIP) {
+            this.tlHp.add(100);
+            this.tlMp.add(100);
+            this.tlDame.add(100);
+            this.tlGiap += 60;
+            this.critAdd += 60;
+            this.tlSpeed += 25;
+            this.tlHutHp += 30;
+            this.tlHutMp += 20;
+        }
         setDameTrainArmor();
         setBasePoint();
         setOutfitFusion();
@@ -613,7 +623,7 @@ public class NPoint {
     }
 
     private void setSpeed() {
-        if (player.isPl()) {
+        if (player.isPl() || (player.isPet && ((Pet) player).typePet == Pet.TYPE_VIP)) {
             int calculatedSpeed = (int) Math.round(8.0 + 8.0 * tlSpeed / 100.0);
             speed = (byte) Math.max(8, Math.min(24, calculatedSpeed));
         }
@@ -798,7 +808,8 @@ public class NPoint {
             hpMax += (hpMax * 40 / 100L);
         }
         // Xử lý pet blackfoku rose
-        if (this.player.isPet && ((Pet) this.player).typePet == 4 && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
+        if (this.player.isPet && (((Pet) this.player).typePet == 4 || ((Pet) this.player).typePet == Pet.TYPE_VIP)
+                && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
             hpMax += (hpMax * 60 / 100L);
         }
 
@@ -903,7 +914,7 @@ public class NPoint {
             mpMax += (this.mpMax * 40 / 100L);// MP black
         }
         // Xử lý pet black goku rose
-        if (this.player.isPet && ((Pet) this.player).typePet == 4
+        if (this.player.isPet && (((Pet) this.player).typePet == 4 || ((Pet) this.player).typePet == Pet.TYPE_VIP)
                 && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
             mpMax += (this.mpMax * 60 / 100L);// MP black goku Rose
         }
@@ -1008,7 +1019,8 @@ public class NPoint {
             dame += (dame * 40 / 100L);
         }
         // Xử lý pet black
-        if (this.player.isPet && ((Pet) this.player).typePet == 4 && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
+        if (this.player.isPet && (((Pet) this.player).typePet == 4 || ((Pet) this.player).typePet == Pet.TYPE_VIP)
+                && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
             dame += (dame * 60 / 100L);
         }
 
@@ -1117,6 +1129,10 @@ public class NPoint {
         //biến khỉ
         if (this.player.effectSkill.isMonkey) {
             this.crit = 110;
+        }
+        if (this.player.isPet && ((Pet) this.player).typePet == Pet.TYPE_VIP
+                && this.player.effectSkill.isMonkey) {
+            this.crit += 60;
         }
         if (player.setClothes.thanVuTruKaio >= 1) {
             this.crit += 10;

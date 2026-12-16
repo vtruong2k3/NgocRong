@@ -39,7 +39,9 @@ public class NonInteractiveNPC extends Player {
     }
 
     public void joinMap(Zone z, Player player) {
-        MapService.gI().goToMap(player, z);
+        if (!MapService.gI().goToMap(player, z)) {
+            return;
+        }
         z.load_Me_To_Another(player);
     }
 

@@ -120,7 +120,8 @@ public class BaHatMit extends Npc {
                                 createOtherMenu(player, 4,
                                         "Ta có thể giúp gì cho ngươi ?",
                                         "Nâng cấp\nđệ blackgoku",
-                                        "Nâng cấp\nđệ blackgoku rose");
+                                        "Nâng cấp\nđệ blackgoku rose",
+                                        "Đệ tử VIP\nVô Cực Hắc Thần");
                             case 2 ->
                                 createOtherMenu(player, 5,
                                         "Ta có thể giúp gì cho ngươi ?",
@@ -166,6 +167,10 @@ public class BaHatMit extends Npc {
                                 break;
                             case 1:
                                 CombineService.gI().openTabCombine(player,CombineService.NANG_CAP_DE_TU_BLACK_GOKU_ROSE);
+                                break;
+                            case 2:
+                                CombineService.gI().openTabCombine(player, CombineService.NANG_CAP_DE_TU_VO_CUC_HAC_THAN);
+                                break;
                         }
                     } else if (player.idMark.getIndexMenu() == 5) {
                         switch (select) {
@@ -192,7 +197,8 @@ public class BaHatMit extends Npc {
                                     CombineService.NANG_DE_DE_BLACK_GOKU,
                                     CombineService.DAP_SET_KICH_HOAT,
                                     CombineService.NANG_CAP_ITEM_CAP_2,
-                                    CombineService.NANG_CAP_DE_TU_BLACK_GOKU_ROSE -> {
+                                    CombineService.NANG_CAP_DE_TU_BLACK_GOKU_ROSE,
+                                    CombineService.NANG_CAP_DE_TU_VO_CUC_HAC_THAN -> {
                                 switch (select) {
                                     case 0 ->
                                         CombineService.gI().startCombine(player);

@@ -662,8 +662,11 @@ public class Service {
         // Master của pet
         Player master = ((Pet) player).master;
 
-        // Giảm 50% tiềm năng từ pet trước khi truyền cho master
-        param = (long) (param * 0.5); // Chỉ 50% giá trị của tiềm năng từ pet
+        // Pet thường truyền nửa phần thưởng. Đệ tử VIP giữ nguyên phần thưởng gốc,
+        // giúp chủ nhận tổng cộng gấp đôi sau hai bước cộng hiện có bên dưới.
+        if (((Pet) player).typePet != Pet.TYPE_VIP) {
+            param /= 2;
+        }
         
         // Tính toán tiềm năng cho master
         param = master.nPoint.calSubTNSM(param); // Áp dụng các phép tính khác cho master nếu cần

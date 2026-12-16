@@ -5,12 +5,14 @@ package npc.list;
  * @Description: Ngọc Rồng Kiwi - Máy Chủ Chuẩn Teamobi 2025
  * @Group Zalo: https://zalo.me/g/toiyeuvietnam2025
  */
+import consts.ConstMap;
 import consts.ConstNpc;
 import item.Item;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import npc.Npc;
+import map.Service.ChangeMapService;
 import player.Player;
 import shop.ShopService;
 import services.func.Input;
@@ -25,6 +27,11 @@ public class Santa extends Npc {
     @Override
     public void openBaseMenu(Player player) {
         if (canOpenNpc(player)) {
+            if (this.mapId == ConstMap.MAP_MO_DA_MAI) {
+                createOtherMenu(player, ConstNpc.BASE_MENU,
+                        "Đây là Mỏ Đá. Muốn về chỗ Santa không?", new String[]{"Về Santa"});
+                return;
+            }
 
             Item pGG = InventoryService.gI().findItem(player.inventory.itemsBag, 459);
             int soLuong = 0;
@@ -44,6 +51,9 @@ public class Santa extends Npc {
             if (soLuong >= 1) {
                 menu.add(1, "Giảm giá\n80%");
             }
+            if (this.mapId == 5 || this.mapId == 13 || this.mapId == 20) {
+                menu.add("Mỏ Đá");
+            }
 
             String[] menus = menu.toArray(new String[0]);
 
@@ -62,57 +72,33 @@ public class Santa extends Npc {
                 soLuong = pGG.quantity;
             }
 
+            if (this.mapId == ConstMap.MAP_MO_DA_MAI && player.idMark.isBaseMenu()) {
+                if (select == 0) {
+                    ChangeMapService.gI().changeMapNonSpaceship(player, 5, 984, 408);
+                }
+                return;
+            }
+
             if (this.mapId == 5 || this.mapId == 13 || this.mapId == 20) {
                 if (player.idMark.isBaseMenu()) {
-                    switch (select) {
-                        case 0:
-                            ShopService.gI().opendShop(player, "SANTA", false);
-                            break;
-                        case 1:
-                            if (soLuong >= 1) {
-                                ShopService.gI().opendShop(player, "SANTA_GIAM_GIA", false);
-                            } else {
-                                ShopService.gI().opendShop(player, "SANTA_MO_RONG_HANH_TRANG", false);
-                            }
-                            break;
-                        case 2:
-                            if (soLuong >= 1) {
-                                ShopService.gI().opendShop(player, "SANTA_MO_RONG_HANH_TRANG", false);
-                            } else {
-                                  Input.gI().createFormGiftCode(player);
-                            }
-                            break;
-                        case 3:
-                            if (soLuong >= 1) {
-                                  Input.gI().createFormGiftCode(player);
-                            } else {
-                                ShopService.gI().opendShop(player, "SANTA_HAN_SU_DUNG", false);
-                            }
-                            break;
-                        case 4:
-                            if (soLuong >= 1) {
-                                ShopService.gI().opendShop(player, "SANTA_HAN_SU_DUNG", false);
-                            } else {
-                                ShopService.gI().opendShop(player, "SANTA_HEAD", false);
-                            }
-                            break;
-                        case 5:
-                            if (soLuong >= 1) {
-                                ShopService.gI().opendShop(player, "SANTA_HEAD", false);
-                            } else {
-                                ShopService.gI().opendShop(player, "SANTA_DANH_HIEU", false);
-                            }
-                            break;
-                        case 6:
-                            if (soLuong >= 1) {
-                                ShopService.gI().opendShop(player, "SANTA_DANH_HIEU", false);
-                            } else {
-                                ShopService.gI().opendShop(player, "SHOP_VIP", false);
-                            }                            
-                            break;
-                        case 7:
-                            ShopService.gI().opendShop(player, "SHOP_VIP", false);
-                            break;
+                    if (soLuong >= 1 && select == 1) {
+                        ShopService.gI().opendShop(player, "SANTA_GIAM_GIA", false);
+                        return;
+                    }
+                    int menuOption = select;
+                    if (soLuong >= 1 && select > 1) {
+                        menuOption--;
+                    }
+                    switch (menuOption) {
+                        case 0 -> ShopService.gI().opendShop(player, "SANTA", false);
+                        case 1 -> ShopService.gI().opendShop(player, "SANTA_MO_RONG_HANH_TRANG", false);
+                        case 2 -> Input.gI().createFormGiftCode(player);
+                        case 3 -> ShopService.gI().opendShop(player, "SANTA_HAN_SU_DUNG", false);
+                        case 4 -> ShopService.gI().opendShop(player, "SANTA_HEAD", false);
+                        case 5 -> ShopService.gI().opendShop(player, "SANTA_DANH_HIEU", false);
+                        case 6 -> ShopService.gI().opendShop(player, "SHOP_VIP", false);
+                        case 7 -> ChangeMapService.gI().changeMapNonSpaceship(
+                        player, ConstMap.MAP_MO_DA_MAI, 48, 192);
                     }
                 }
             }

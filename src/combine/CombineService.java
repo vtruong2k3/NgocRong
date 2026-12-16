@@ -53,6 +53,7 @@ public class CombineService {
     public static final int NANG_CHI_SO_BONG_TAI = 517;
     public static final int NANG_CAP_ITEM_CAP_2 = 518;  
     public static final int NANG_CAP_DE_TU_BLACK_GOKU_ROSE = 519;
+    public static final int NANG_CAP_DE_TU_VO_CUC_HAC_THAN = 520;
     private static CombineService instance;
 
     public final Npc baHatMit;
@@ -159,6 +160,9 @@ public class CombineService {
             case NANG_CAP_DE_TU_BLACK_GOKU_ROSE:
                 NangCapDeTuBlackGokuRose.showInfoCombine(player);
                 break;
+            case NANG_CAP_DE_TU_VO_CUC_HAC_THAN:
+                NangCapDeTuVoCucHacThan.showInfoCombine(player);
+                break;
         }
     }
 
@@ -234,6 +238,9 @@ public class CombineService {
                 break;
             case NANG_CAP_DE_TU_BLACK_GOKU_ROSE:
                 NangCapDeTuBlackGokuRose.NangCapDeBlackGokuRose(player);
+                break;
+            case NANG_CAP_DE_TU_VO_CUC_HAC_THAN:
+                NangCapDeTuVoCucHacThan.upgrade(player);
                 break;
         }
 
@@ -640,6 +647,8 @@ public class CombineService {
                 return "Ta giúp ngươi mạnh hơn";
             case NANG_CAP_DE_TU_BLACK_GOKU_ROSE:
                 return "Ta giúp đệ tử ngươi mạnh hơn";
+            case NANG_CAP_DE_TU_VO_CUC_HAC_THAN:
+                return "Ta giúp đệ tử Black Goku Rose thức tỉnh Vô Cực";
             default:
                 return "";
         }
@@ -706,6 +715,8 @@ public class CombineService {
                 return "Vào hành trang\nChọn 10 item cấp 1\nChọn 'Tạo item cấp 2'";
             case NANG_CAP_DE_TU_BLACK_GOKU_ROSE:
                 return "Vào hành trang\nChọn đá mài và phải có đệ black goku\nChọn 'Nâng cấp đệ tử black goku rose'";
+            case NANG_CAP_DE_TU_VO_CUC_HAC_THAN:
+                return "Vào hành trang\nChọn 10.000.000 Thỏi vàng và 9.999 Đá mài\nCần có đệ tử Black Goku Rose\nChọn 'Nâng cấp'";
             default:
                 return "";
         }

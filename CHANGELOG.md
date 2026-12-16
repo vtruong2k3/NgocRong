@@ -4,6 +4,65 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · DETU-01 · Bổ sung đủ frame x4 cho Lân Sấm · Chờ kiểm thử client
+
+- Sửa thiếu khung ảnh: thay 3 PNG tĩnh lặp lại bằng 31 frame riêng theo cấu trúc Rose trong `data/icon/x4`: đầu `16000–16001`, thân `16002–16017`, chân `16018–16030`. Script `scripts/prepare_lan_sam_icons.ps1` cắt atlas, giữ nền trong suốt và đúng kích thước x4; tạo sheet rà tại [lan-sam-x4-frames-review.png](docs/assets/de-tu-lan-sam/lan-sam-x4-frames-review.png). Part `1689–1691` giữ pivot/offset gốc và sentinel trống.
+- Cập nhật seed `nro.sql`, migration/rollback SQL; DB `nroblackgoku` đã chạy migration hai lần, rollback rồi áp dụng lại hai lần. JDBC xác nhận 3 part đúng JSON từng frame, slot lần lượt 3/17/14 và không có hàng sai.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: lần chạy cuối `PASS: 3937 assertions`; symlink test bị bỏ qua trên tài khoản Windows, các lỗi persistence trong log là ca mô phỏng. `build.bat`: thành công, Java 17. `git diff --check`: exit 0, chỉ cảnh báo Git chuẩn hóa LF/CRLF. Chưa restart server/client nên chưa xác nhận render thật. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Rà tích hợp ngoại hình Lân Sấm · Bị chặn bởi client
+
+- Đánh giá concept bám thiết kế người dùng gửi: tóc ngọc bích/lọn trắng, sừng vàng, dấu sét, áo tím viền xanh, đai cam; tiếp tục kiểm tra cách đưa sprite vào pet type 5.
+- `Pet.getHead/getBody/getLeg` dùng part Rose `1624/1628/1629`; `Manager` gửi part dạng image ID số. Ảnh theo tên ở `DataGame.sendImageByName` chỉ được trả khi client chủ động yêu cầu. Workspace không có client source/binary hoặc asset packer; thêm PNG/part row phía server sẽ không khiến client render sprite mới.
+- Không thêm mapping giả. Tích hợp runtime bị chặn đến khi có source client hoặc định dạng/packer tương thích; client hiện vẫn dùng Rose. Không chạy test/build vì không sửa mã/DB. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Concept hình ảnh đệ tử Lân Sấm · Chờ tích hợp client
+
+- Dựa trên ảnh thiết kế người dùng gửi và rà dữ liệu đệ tử hiện có, tạo 2 sheet PNG nền trong suốt: chuyển động đứng/chạy/Dragon/Kame và kỹ năng Thái Dương/khiên/biến hình khỉ. Lưu tại [lan-sam-basic-animations.png](docs/assets/de-tu-lan-sam/lan-sam-basic-animations.png) và [lan-sam-skills.png](docs/assets/de-tu-lan-sam/lan-sam-skills.png).
+- `data/res/x4` hiện chỉ cung cấp ảnh địa hình/tiles; bảng `part` có mapping đệ tử nhưng không có PNG rời cho ngoại hình mới. Hai sheet là concept art, chưa ánh xạ image ID/part vào client; runtime vẫn dùng sprite Rose. Chưa chạy test/build vì chỉ thêm hình và tài liệu.
+- Cần xác định định dạng frame và mapping tương thích client trước khi tích hợp. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Sửa địa hình map farm và tên Santa · Chờ kiểm thử client/server
+
+- Ảnh người dùng cho thấy map `164` đang hiện tên “Tranh ngọc Namec” và các dải địa hình rời. Giữ nguyên asset/map `164`; chuyển Mỏ Đá sang ID `185`, dùng bản sao tile map hang động `160` (60×80), cùng tile set `31`/nền `18`. Mob dùng tọa độ nền hợp lệ, Santa ở gần lối vào. Menu, lời thoại, thông báo gate và tên map DB đổi thành “Mỏ Đá”; vật phẩm rơi vẫn là Đá mài.
+- DB `nroblackgoku`: migration chạy hai lần chỉ còn một hàng `185`; dọn hàng `164` Mỏ Đá Mài do phiên bản task trước tạo, giữ asset `164`; rollback đưa số hàng farm về 0, áp dụng lại còn một hàng `185` tên UTF-8 “Mỏ Đá”. 17 mob gồm 9 con HP 1,5 tỷ và 8 con HP 2 tỷ; static check xác nhận mọi mob, Santa và điểm vào nằm trên tile top. SHA-256 file `185` trùng `160`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 3427 assertions`; kiểm tra symlink bị bỏ qua trên tài khoản Windows, các lỗi persistence trong log là ca mô phỏng cố ý. `build.bat`: thành công, Java 17. `git diff --check`: exit 0, chỉ có cảnh báo Git về chuẩn hóa LF/CRLF.
+- Chưa restart server/client; ảnh cũ vẫn có thể đang từ process/JAR khác. Cần mở server từ thư mục dự án để dùng `data/map/tile_map_data/185`, rồi xác nhận map, tên Santa, di chuyển, quái và loot. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Admin vào map farm không cần ngưỡng · Chờ restart/client
+
+- Người dùng báo gate 80 tỷ chặn nhầm admin. `Player.isAdmin()` xác định quyền qua `session.isAdmin`; cập nhật policy map và hai luồng chuyển map để chỉ admin đang xác thực được miễn ngưỡng.
+- `test/run-tests.ps1`: `PASS: 3422 assertions`; `testAdminIdentityFlag` xác nhận admin session được vào dù power 0, người thường và admin mất session bị chặn, pet admin theo chủ. Symlink test bị bỏ qua trên Windows; `build.bat` thành công với Java 17. Chưa restart server, còn chờ xác nhận client. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Map farm Mỏ Đá Mài miễn phí · Chờ restart/client
+
+- Thêm map `164` Mỏ Đá Mài, vào từ Santa ở map `5/13/20`, yêu cầu ít nhất `80.000.000.000` sức mạnh. Gate nằm ở cả chuyển map chung và đường `MapService`; được rời map/chuyển khu khi sức mạnh xuống thấp. Quái thường có `1.500.000.000–2.000.000.000` HP; phép tính sát thương và hút HP dùng trung gian `long` tránh tràn. Mỗi quái thường bị hạ tại map164 có tỉ lệ `1/500` rơi một Đá mài `[1439]`. Pet hạ quái thì loot thuộc chủ. Giá shop Santa giữ nguyên `1.000` Thỏi vàng item `[457]` mỗi viên.
+- DB `nroblackgoku`: xác nhận ID164 ban đầu chưa tồn tại; áp dụng `sql/detu_01_da_mai_farm.sql` hai lần không nhân đôi; chạy rollback đưa về 0; áp dụng lại và JDBC hậu kiểm còn đúng một map với tên UTF-8, tile31/bg18, 17 mob gồm 9 con HP 1,5 tỷ và 8 con HP 2 tỷ cùng NPC Santa. Rollback chỉ xóa hàng map, giữ nguyên tile asset có sẵn.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 3418 assertions` (symlink traversal check bỏ qua trên tài khoản Windows này); `build.bat`: thành công, Java 17; `git diff --check`: không có lỗi whitespace, có cảnh báo chuẩn hóa LF/CRLF. Chưa restart server, nên còn chờ kiểm tra hiển thị map, vào/ra, combat và loot trên client/runtime. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Phí 9.999 Đá mài và nguồn mua tại Santa · Chờ restart/client
+
+- Theo yêu cầu mới, phí tiến hóa là `9.999` Đá mài `[1439]`. Thêm tab `Nguyên liệu` vào Shop VIP Santa; mỗi viên giá `1.000` Thỏi vàng `[457]` (item trong túi). Mua đủ nguyên liệu và tiến hóa tốn tổng cộng `19.999.000` Thỏi vàng. Chọn nguồn bán tại shop, không tạo map farm.
+- Cập nhật seed `nro.sql`, migration và rollback `sql/detu_vip_stone_shop*.sql`. DB `nroblackgoku` trước đó chưa có tab 58/listing 909; JDBC xác nhận sau migration có đúng một listing giá 1.000, icon 4028. Chạy lặp không nhân đôi, rollback đưa về 0, sau đó áp dụng lại còn đúng một listing. Shop dùng luồng `ShopCostPayment.chargeItem` để trừ Thỏi vàng qua nhiều stack.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 3398 assertions` (symlink traversal check bỏ qua trên Windows); `build.bat`: thành công, Java 17 target. Chờ restart để kiểm tra tab và giao dịch trên client; chưa restart server. Giữ snapshot DB để rollback tới khi xác nhận. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Triển khai đệ tử Vô Cực Hắc Thần · Chờ kiểm thử client/server thật
+
+- Người dùng chấp thuận triển khai cấu hình đề xuất: typePet `5`, nâng cấp chắc chắn từ Black Goku Rose bằng 10.000.000 Thỏi vàng `[457]` và 1 Đá mài `[1439]`, 5 skill Dragon/Kame/Thái Dương Hạ San/Biến Khỉ/Khiên; chỉ số VIP theo [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+- Đã thêm lựa chọn tại Bà Hạt Mít; nâng cấp giữ nguyên đối tượng pet và trang bị, thu 10 triệu item `[457]` qua nhiều stack cùng một Đá mài, đặt 5 skill cố định, chỉ số VIP, Khiên ô 5, bonus TN/SM chủ và hành vi hợp thể/PvP kế thừa Rose. Không sửa DB/schema vì JSON pet đã chứa type, skill và trang bị.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1`: `PASS: 3389 assertions` (symlink traversal check bỏ qua trên Windows); `build.bat`: `[OK] Build thanh cong: dist\NgocRongOnline.jar`; `git diff --check`: sạch, chỉ cảnh báo LF/CRLF. Các lỗi persistence trong log là test mô phỏng cố ý.
+- Trạng thái **Chờ kiểm thử client/server thật**: chưa restart server, kiểm tra đăng nhập lại/lưu nạp pet VIP hoặc xác minh ngoại hình trong client. Sprite/avatar hiện dùng lại Black Goku Rose vì repo không có client assets. Giữ checkbox nghiệm thu client mở.
+
+### 16/12/2026 · DETU-01 · Chốt thứ tự kỹ năng đệ tử VIP · Chờ hoàn tất cấu hình
+
+- Ghi nhận thứ tự skill ô 1–5: Đấm Dragon, Kame, Thái Dương Hạ San, Biến Khỉ và Khiên Năng Lượng; đối chiếu template ID `0, 1, 6, 13, 19` trong `Skill.java`.
+- Dữ liệu có slot skill thứ 5 nhưng AI pet chưa tự dùng khiên. Lúc ghi nhận chưa sửa mã/DB; phần triển khai sau đã cố định đủ 5 skill và thêm AI dùng khiên. Xem [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Đề xuất đệ tử VIP mới · Chờ chốt concept
+
+- Rà `PetService`, `Pet` và nhánh nâng cấp Black Goku Rose: server hiện hỗ trợ loại pet `0..4`; loại mới cần mapping ngoại hình phía client mà repo này không chứa.
+- Đề xuất concept “Vô Cực Hắc Thần”, hướng pet farm/chiến đấu mạnh và ghi cấu hình dự kiến trong [plan DETU-01](docs/plans/DETU-01-de-tu-vip.md). Lúc này còn chờ chốt concept, sprite, chỉ số và giá; các quyết định sau đã thay trạng thái chờ này.
+
 ### 16/12/2026 · SHOP-01 · Sửa thanh toán Thỏi vàng chia stack · Chờ restart
 
 - Xác nhận Shop Santa `type_shop=3` dùng `iconSpec=4028` để yêu cầu vật phẩm `[457] Thỏi vàng`; ví vàng thông thường không được dùng trong nhánh này. Option `30` “Không thể giao dịch” không ngăn server tiêu thụ item.

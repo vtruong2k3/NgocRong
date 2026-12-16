@@ -324,6 +324,12 @@ public class ChangeMapService {
     }
 
     private void changeMap(Player pl, Zone zoneJoin, int mapId, int zoneId, int x, int y, byte typeSpace) {
+        int currentMapId = pl.zone == null ? -1 : pl.zone.map.mapId;
+        int destinationMapId = zoneJoin == null ? mapId : zoneJoin.map.mapId;
+        if (!MapEntryPolicy.canEnter(pl, currentMapId, destinationMapId)) {
+            Service.gI().sendThongBao(pl, "Cần ít nhất 80 tỷ sức mạnh mới vào được Mỏ Đá");
+            return;
+        }
         if (pl.idNRNM != -1 && !Util.canDoWithTime(pl.lastTimePickNRNM, 30000)) {
             resetPoint(pl);
             Service.gI().sendThongBao(pl, "Không thể chuyển map quá nhanh khi đeo Ngọc Rồng Namếc");

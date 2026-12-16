@@ -34,7 +34,22 @@ public class MobPoint {
 
     public int getDameAttack() {
         return this.dame != 0 ? this.dame + Util.nextInt(-(this.dame / 100), (this.dame / 100))
-                : this.getHpFull() * Util.nextInt(mob.pDame - 1, mob.pDame + 1) / 100
-                + Util.nextInt(-(mob.level * 10), mob.level * 10);
+                : getDameAttackFromHp();
+    }
+
+    private int getDameAttackFromHp() {
+        long hpDamage = (long) this.getHpFull()
+                * Util.nextInt(mob.pDame - 1, mob.pDame + 1) / 100L;
+        long levelDamage = Util.nextInt(-(mob.level * 10), mob.level * 10);
+        long damage = hpDamage + levelDamage;
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, damage));
+    }
+
+    public static int calculateHpDrain(int maxHp, int currentHp, int percent) {
+        if (maxHp <= 0 || currentHp <= 1 || percent <= 0) {
+            return 0;
+        }
+        long drain = (long) maxHp * percent / 100L;
+        return (int) Math.min(drain, (long) currentHp - 1L);
     }
 }

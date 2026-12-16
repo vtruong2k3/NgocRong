@@ -26,6 +26,12 @@ import java.util.List;
 import services.func.UseItem;
 
 public class Pet extends Player {
+    public static final byte TYPE_VIP = 5;
+    public static final String VIP_NAME = "Vô Cực Hắc Thần";
+    public static final short VIP_HEAD_PART = 1689;
+    public static final short VIP_BODY_PART = 1690;
+    public static final short VIP_LEG_PART = 1691;
+
 
     private static final short ARANGE_CAN_ATTACK = 300;
     private static final short ARANGE_ATT_SKILL1 = 50;
@@ -115,7 +121,7 @@ public class Pet extends Player {
     }
 
     private String getTextStatus(byte status) {
-        if (this.typePet == 4) {
+        if (this.typePet == 4 || this.typePet == TYPE_VIP) {
             switch (status) {
                 case FOLLOW:
                     return "Lũ con người không đủ tư cách để nói chuyện với ta";
@@ -326,12 +332,14 @@ public class Pet extends Player {
                         followMaster(60);
                         break;
                     case PROTECT:
-                        if (useSkill3() || useSkill4()) {
+                        if (useSkill3() || useSkill4() || useSkill5()) {
                             break;
                         }
                         playerAttack = findPlayerAttack();
                         if (playerAttack != null) {
-                            if ((this.typePet == 2 || this.typePet == 4) && Util.isTrue(1, 5) && playerAttack.nPoint.hp < 1_000_000_000 && !playerAttack.nPoint.islinhthuydanhbac && !playerAttack.isBoss) {
+                            if ((this.typePet == 2 || this.typePet == 4 || this.typePet == TYPE_VIP)
+                                    && Util.isTrue(1, 5) && playerAttack.nPoint.hp < 1_000_000_000
+                                    && !playerAttack.nPoint.islinhthuydanhbac && !playerAttack.isBoss) {
                                 playerAttack.setDie(this);
                                 Service.gI().chat(this, "HAKAI " + playerAttack.name + "!");
                                 Service.gI().sendThongBao(playerAttack, "Bạn đã bị Hakai!");
@@ -420,7 +428,7 @@ public class Pet extends Player {
 
                         break;
                     case ATTACK:
-                        if (useSkill3() || useSkill4()) {
+                        if (useSkill3() || useSkill4() || useSkill5()) {
                             break;
                         }
                         playerAttack = findPlayerAttack();
@@ -680,6 +688,25 @@ public class Pet extends Player {
         }
     }
 
+    private boolean useSkill5() {
+        try {
+            this.playerSkill.skillSelect = getSkill(5);
+            if (this.playerSkill.skillSelect.skillId == -1
+                    || this.playerSkill.skillSelect.template.id != Skill.KHIEN_NANG_LUONG) {
+                return false;
+            }
+            if (!this.effectSkill.isShielding
+                    && SkillService.gI().canUseSkillWithCooldown(this)
+                    && SkillService.gI().canUseSkillWithMana(this)) {
+                SkillService.gI().useSkill(this, null, null, -1, null);
+                return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private long lastTimeIncreasePoint;
 
     private void increasePoint() {
@@ -732,6 +759,8 @@ public class Pet extends Player {
                 return 1627;
             case 4:
                 return 1624;
+            case TYPE_VIP:
+                return VIP_HEAD_PART;
             default:
                 return PET_ID[3][this.gender];
         }
@@ -761,6 +790,11 @@ public class Pet extends Player {
         } else if (this.typePet == 4) {
             if (!this.isTransform) {
                 return 1624;
+            }
+            return 553;
+        } else if (this.typePet == TYPE_VIP) {
+            if (!this.isTransform) {
+                return VIP_HEAD_PART;
             }
             return 553;
         } else if (inventory.itemsBody.get(5).isNotNullItem()) {
@@ -799,6 +833,8 @@ public class Pet extends Player {
             return 1628;
         } else if (this.typePet == 4) {
             return 1628;
+        } else if (this.typePet == TYPE_VIP) {
+            return this.isTransform ? (short) 1628 : VIP_BODY_PART;
         } else if (inventory.itemsBody.get(5).isNotNullItem()) {
             int body = inventory.itemsBody.get(5).template.body;
             if (body != -1) {
@@ -838,6 +874,8 @@ public class Pet extends Player {
             return 1629;
         } else if (this.typePet == 4) {
             return 1629;
+        } else if (this.typePet == TYPE_VIP) {
+            return this.isTransform ? (short) 1629 : VIP_LEG_PART;
         } else if (inventory.itemsBody.get(5).isNotNullItem()) {
             int leg = inventory.itemsBody.get(5).template.leg;
             if (leg != -1) {
@@ -876,7 +914,8 @@ public class Pet extends Player {
 
     private boolean cantAttack(Player player) {
         return player == null || player.location == null || player.isDie() || Util.getDistance(this, player) > 500
-                || this.equals(player) || (player.equals(master) && this.typePet != 2 && this.typePet != 4)
+                || this.equals(player) || (player.equals(master)
+                && this.typePet != 2 && this.typePet != 4 && this.typePet != TYPE_VIP)
                 || (!temporaryEnemies.contains(player) && !master.temporaryEnemies.contains(player))
                 || (!SkillService.gI().canAttackPlayer(this, player));
     }
@@ -921,6 +960,9 @@ public class Pet extends Player {
     }
 
     public void openSkill2() {
+        if (this.typePet == TYPE_VIP) {
+            return;
+        }
         Skill currentSkill = this.playerSkill.skills.get(1);
         Skill skill = null;
 
@@ -960,6 +1002,9 @@ public class Pet extends Player {
     }
 
     public void openSkill3() {
+        if (this.typePet == TYPE_VIP) {
+            return;
+        }
         Skill skill = null;
 
         // Danh sách kỹ năng và tỉ lệ tương ứng
@@ -986,6 +1031,9 @@ public class Pet extends Player {
     }
 
     public void openSkill4() {
+        if (this.typePet == TYPE_VIP) {
+            return;
+        }
         Skill skill = null;
         int tiLeBienKhi = 10;
         int tiLeDeTrung = 70;
@@ -1022,10 +1070,12 @@ public class Pet extends Player {
             Service.gI().Send_Caitrang(this);
             Service.gI().chat(this, "Chúng mày quỳ xuống");
         }
-        if (this.typePet == 4) {
+        if (this.typePet == 4 || this.typePet == TYPE_VIP) {
             this.isTransform = !this.isTransform;
             Service.gI().Send_Caitrang(this);
-            Service.gI().chat(this, "Hỡi nhân loại thấp kém! Hãy chiêm ngưỡng vẻ đẹp của ta!");
+            Service.gI().chat(this, this.typePet == TYPE_VIP
+                    ? "Sức mạnh Vô Cực đã thức tỉnh!"
+                    : "Hỡi nhân loại thấp kém! Hãy chiêm ngưỡng vẻ đẹp của ta!");
         }
     }
 
@@ -1034,7 +1084,8 @@ public class Pet extends Player {
     public boolean canAttack() {
         if (this.master.isPl() && this.master.doesNotAttack && this.master.charms.tdDeTu < System.currentTimeMillis()) {
             if (Util.canDoWithTime(lastTimeAskAttack, 10000)) {
-                Service.gI().chatJustForMe(master, this, this.typePet == 4 ? "Sao ngươi không đánh đi?" : "Sao sư phụ không đánh đi?");
+                Service.gI().chatJustForMe(master, this,
+                        this.typePet == 4 || this.typePet == TYPE_VIP ? "Sao ngươi không đánh đi?" : "Sao sư phụ không đánh đi?");
                 lastTimeAskAttack = System.currentTimeMillis();
             }
             return false;
@@ -1043,7 +1094,7 @@ public class Pet extends Player {
     }
 
     public void petSay(Player player) {
-        if (this.typePet == 4) {
+        if (this.typePet == 4 || this.typePet == TYPE_VIP) {
             if (Util.canDoWithTime(lastTimeChat, indexChat == 0 ? 15000 : 1500)) {
                 String[] chat = {
                     "Ta chính là thế giới",
