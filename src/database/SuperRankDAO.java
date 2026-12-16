@@ -8,6 +8,7 @@ import java.sql.SQLException;
 
 import data.BlackGokuManager;
 import data.JdbcExecutor;
+import data.JdbcTransaction;
 import matches.The23rdMartialArtCongress.SuperRank;
 import matches.The23rdMartialArtCongress.SuperRankBuilder;
 import org.json.simple.JSONArray;
@@ -85,6 +86,77 @@ public class SuperRankDAO {
         return -1;
     }
 
+    public record HistoryEntry(String event, long timestamp) {
+    }
+
+    /** Parses super-rank history from either JSON objects or legacy string-encoded objects, preserving valid order. */
+    public static List<HistoryEntry> parseHistoryEntries(String historyJson) {
+        List<HistoryEntry> entries = new ArrayList<>();
+        if (historyJson == null || historyJson.trim().isEmpty()) {
+            return entries;
+        }
+        try {
+            Object parsed = new JSONParser().parse(historyJson);
+            if (!(parsed instanceof JSONArray historyList)) {
+                return entries;
+            }
+            for (Object item : historyList) {
+                JSONObject obj = toHistoryObject(item);
+                if (obj == null) {
+                    continue;
+                }
+                Object eventRaw = obj.get("event");
+                Object tsRaw = obj.get("timestamp");
+                if (!(eventRaw instanceof String eventText) || eventText.isEmpty() || !(tsRaw instanceof Number tsNum)) {
+                    continue;
+                }
+                entries.add(new HistoryEntry(eventText, tsNum.longValue()));
+            }
+        } catch (Exception e) {
+            Logger.logException(SuperRankDAO.class, e);
+        }
+        return entries;
+    }
+
+    private static JSONObject toHistoryObject(Object item) {
+        if (item instanceof JSONObject obj) {
+            return obj;
+        }
+        if (item instanceof String jsonStr) {
+            try {
+                Object parsed = new JSONParser().parse(jsonStr);
+                if (parsed instanceof JSONObject obj) {
+                    return obj;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** Serializes super-rank history entries directly as JSONObjects with matching timestamps. */
+    @SuppressWarnings("unchecked")
+    public static JSONArray serializeHistory(List<String> events, List<Long> timestamps, long fallbackTimestamp) {
+        JSONArray historyList = new JSONArray();
+        if (events == null) {
+            return historyList;
+        }
+        for (int i = 0; i < events.size(); i++) {
+            String event = events.get(i);
+            if (event == null || event.isEmpty()) {
+                continue;
+            }
+            long timestamp = (timestamps != null && i < timestamps.size() && timestamps.get(i) != null)
+                    ? timestamps.get(i)
+                    : fallbackTimestamp;
+            JSONObject history = new JSONObject();
+            history.put("event", event);
+            history.put("timestamp", timestamp);
+            historyList.add(history);
+        }
+        return historyList;
+    }
+
     public static SuperRankBuilder readData(BlackGokuResultSet rs) throws Exception {
 
         SuperRankBuilder superRankbuilder = new SuperRankBuilder();
@@ -104,31 +176,21 @@ public class SuperRankDAO {
             try {
                 info = (JSONObject) parser.parse(rs.getString("info"));
                 if (info != null) {
-                    superRankbuilder.setHead(((Long) info.get("head")).intValue());
-                    superRankbuilder.setBody(((Long) info.get("body")).intValue());
-                    superRankbuilder.setLeg(((Long) info.get("leg")).intValue());
-                    text.append("HP: ").append(Util.formatNumber(((Long) info.get("hp")).intValue())).append("\n");
-                    text.append("Sức đánh: ").append(Util.formatNumber(((Long) info.get("dame")).intValue())).append("\n");
-                    text.append("Giáp: ").append(Util.formatNumber(((Long) info.get("def")).intValue())).append("\n");
+                    superRankbuilder.setHead(((Number) info.get("head")).intValue());
+                    superRankbuilder.setBody(((Number) info.get("body")).intValue());
+                    superRankbuilder.setLeg(((Number) info.get("leg")).intValue());
+                    text.append("HP: ").append(Util.formatNumber(((Number) info.get("hp")).intValue())).append("\n");
+                    text.append("Sức đánh: ").append(Util.formatNumber(((Number) info.get("dame")).intValue())).append("\n");
+                    text.append("Giáp: ").append(Util.formatNumber(((Number) info.get("def")).intValue())).append("\n");
                 }
             } catch (Exception e) {
             }
 
-            JSONArray historyList;
-
-            try {
-                historyList = (JSONArray) parser.parse(rs.getString("history"));
-                if (historyList != null) {
-                    text.append(rs.getInt("win")).append(":").append(rs.getInt("lose"));
-                    for (Object obj : historyList) {
-                        JSONObject history = (JSONObject) obj;
-                        text.append("\n").append((String) history.get("event")).append(" ")
-                                .append(TimeUtil.getTimeLeft((Long) history.get("timestamp")));
-                    }
-                } else {
-                    text.append("Thắng/Thua: ").append(rs.getInt("win")).append("/").append(rs.getInt("lose"));
-                }
-            } catch (Exception e) {
+            List<HistoryEntry> entries = parseHistoryEntries(rs.getString("history"));
+            text.append(rs.getInt("win")).append(":").append(rs.getInt("lose"));
+            for (HistoryEntry entry : entries) {
+                text.append("\n").append(entry.event()).append(" ")
+                        .append(TimeUtil.getTimeLeft(entry.timestamp()));
             }
 
             superRankbuilder.setInfo(text.toString());
@@ -139,55 +201,72 @@ public class SuperRankDAO {
 
 
     public static void updatePlayer(Player player) {
-        if (player != null && player.idMark.isLoadedAllDataPlayer()) {
-            try {
-                JSONArray dataArray = new JSONArray();
-
-                dataArray.add(player.inventory.gold);
-                dataArray.add(player.inventory.gem);
-                dataArray.add(player.inventory.ruby);
-                dataArray.add(player.inventory.coupon);
-                dataArray.add(player.inventory.event);
-                String inventory = dataArray.toJSONString();
-                dataArray.clear();
-                updateData(player);
-                String query = "UPDATE player SET data_inventory = ? WHERE id = ?";
-                BlackGokuManager.executeUpdate(query, inventory, player.id);
-            } catch (Exception e) {
-                Logger.logException(SuperRankDAO.class, e);
-            }
+        if (player == null || !player.idMark.isLoadedAllDataPlayer() || player.skipDatabaseSaveAfterTradeFailure) {
+            return;
         }
+        try (Connection con = BlackGokuManager.getConnection()) {
+            updatePlayer(con, player);
+        } catch (Exception e) {
+            Logger.logException(SuperRankDAO.class, e);
+        }
+    }
+
+    /** Atomically updates {@code super_rank} and {@code player.data_inventory} on a caller-owned connection. */
+    @SuppressWarnings("unchecked")
+    public static void updatePlayer(Connection con, Player player) throws Exception {
+        if (con == null || player == null || !player.idMark.isLoadedAllDataPlayer()
+                || player.skipDatabaseSaveAfterTradeFailure) {
+            return;
+        }
+        JSONArray dataArray = new JSONArray();
+        dataArray.add(player.inventory.gold);
+        dataArray.add(player.inventory.gem);
+        dataArray.add(player.inventory.ruby);
+        dataArray.add(player.inventory.coupon);
+        dataArray.add(player.inventory.event);
+        String inventory = dataArray.toJSONString();
+        JdbcTransaction.execute(con, txCon -> {
+            updateData(txCon, player);
+            JdbcExecutor.executeUpdate(txCon, "UPDATE player SET data_inventory = ? WHERE id = ?", inventory, player.id);
+            return null;
+        });
     }
 
     public static void loadData(Player player) {
         try {
-            BlackGokuResultSet rs = BlackGokuManager.executeQuery("SELECT * FROM super_rank WHERE player_id = " + player.id);
-            if (rs.first()) {
-                player.superRank.rank = rs.getInt("rank");
-                player.superRank.lastPKTime = rs.getLong("last_pk_time");
-                player.superRank.lastRewardTime = rs.getLong("last_reward_time");
-                player.superRank.ticket = rs.getInt("ticket");
-                player.superRank.win = rs.getInt("win");
-                player.superRank.lose = rs.getInt("lose");
-
-                JSONParser parser = new JSONParser();
-                JSONArray history = (JSONArray) parser.parse(rs.getString("history"));
-                for (Object doc : history) {
-                    JSONObject obj = (JSONObject) doc;
-                    String event = (String) obj.get("event");
-                    Long timestamp = (Long) obj.get("timestamp");
-                    player.superRank.history.add(event);
-                    player.superRank.lastTime.add(timestamp);
-                }
-            }
-
-            if (Util.isAfterMidnight(player.superRank.lastPKTime)) {
-                if (player.superRank.ticket < 3) {
-                    player.superRank.ticket++;
-                }
-                player.superRank.lastPKTime = System.currentTimeMillis();
-            }
+            BlackGokuResultSet rs = BlackGokuManager.executeQuery("SELECT * FROM super_rank WHERE player_id = ?", player.id);
+            loadFromResultSet(player, rs);
         } catch (Exception e) {
+            Logger.logException(SuperRankDAO.class, e);
+        }
+    }
+
+    /** Populates {@code player.superRank} from the given result set using the shared history decoder. */
+    public static void loadFromResultSet(Player player, BlackGokuResultSet rs) throws Exception {
+        if (player == null || player.superRank == null || rs == null) {
+            return;
+        }
+        player.superRank.history.clear();
+        player.superRank.lastTime.clear();
+        if (rs.first()) {
+            player.superRank.rank = rs.getInt("rank");
+            player.superRank.lastPKTime = rs.getLong("last_pk_time");
+            player.superRank.lastRewardTime = rs.getLong("last_reward_time");
+            player.superRank.ticket = rs.getInt("ticket");
+            player.superRank.win = rs.getInt("win");
+            player.superRank.lose = rs.getInt("lose");
+
+            for (HistoryEntry entry : parseHistoryEntries(rs.getString("history"))) {
+                player.superRank.history.add(entry.event());
+                player.superRank.lastTime.add(entry.timestamp());
+            }
+        }
+
+        if (Util.isAfterMidnight(player.superRank.lastPKTime)) {
+            if (player.superRank.ticket < 3) {
+                player.superRank.ticket++;
+            }
+            player.superRank.lastPKTime = System.currentTimeMillis();
         }
     }
 
@@ -214,14 +293,8 @@ public class SuperRankDAO {
         return 0;
     }
 
-    public static void insertData(Player player) {
-        JSONArray historyList = new JSONArray();
-        for (int i = 0; i < player.superRank.history.size(); i++) {
-            JSONObject history = new JSONObject();
-            history.put("event", player.superRank.history.get(i));
-            history.put("timestamp", player.superRank.lastPKTime);
-            historyList.add(history.toJSONString());
-        }
+    @SuppressWarnings("unchecked")
+    private static JSONObject serializeInfo(Player player) {
         JSONObject info = new JSONObject();
         info.put("head", player.getHead());
         info.put("body", player.getBody());
@@ -229,19 +302,26 @@ public class SuperRankDAO {
         info.put("hp", player.nPoint.hpMax);
         info.put("dame", player.nPoint.dame);
         info.put("def", player.nPoint.def);
+        return info;
+    }
+
+    public static void insertData(Player player) {
+        JSONArray historyList = serializeHistory(
+                player.superRank.history, player.superRank.lastTime, player.superRank.lastPKTime);
+        JSONObject info = serializeInfo(player);
         try {
             BlackGokuManager.executeUpdate("INSERT INTO `super_rank` (`player_id`, `rank`, `name`, `info`, `last_pk_time`, `last_reward_time`, `ticket`, `win`, `lose`, `history`)" +
                             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     player.id,
                     player.superRank.rank,
                     player.name,
-                    info.toString(),
+                    info.toJSONString(),
                     player.superRank.lastPKTime,
                     player.superRank.lastRewardTime,
                     player.superRank.ticket,
                     player.superRank.win,
                     player.superRank.lose,
-                    historyList.toString());
+                    historyList.toJSONString());
             Logger.successln(player.name + ": Data inserted successfully....");
         } catch (Exception e) {
             Logger.logException(SuperRankDAO.class, e);
@@ -264,32 +344,21 @@ public class SuperRankDAO {
         if (con == null || player == null || player.superRank == null) {
             throw new IllegalArgumentException("connection and player super-rank data are required");
         }
-        JSONArray historyList = new JSONArray();
-        for (int i = 0; i < player.superRank.history.size(); i++) {
-            JSONObject history = new JSONObject();
-            history.put("event", player.superRank.history.get(i));
-            history.put("timestamp", player.superRank.lastTime.get(i));
-            historyList.add(history.toJSONString());
-        }
-        JSONObject info = new JSONObject();
-        info.put("head", player.getHead());
-        info.put("body", player.getBody());
-        info.put("leg", player.getLeg());
-        info.put("hp", player.nPoint.hpMax);
-        info.put("dame", player.nPoint.dame);
-        info.put("def", player.nPoint.def);
+        JSONArray historyList = serializeHistory(
+                player.superRank.history, player.superRank.lastTime, player.superRank.lastPKTime);
+        JSONObject info = serializeInfo(player);
         JdbcExecutor.executeUpdate(con,
                 "UPDATE `super_rank` SET `rank` = ?, `name` = ?, `info` = ?,"
                 + "last_pk_time = ?, last_reward_time = ?, `ticket` = ?, `win` = ?, `lose` = ?, `history` = ? WHERE `player_id` = ?",
                 player.superRank.rank,
                 player.name,
-                info.toString(),
+                info.toJSONString(),
                 player.superRank.lastPKTime,
                 player.superRank.lastRewardTime,
                 player.superRank.ticket,
                 player.superRank.win,
                 player.superRank.lose,
-                historyList.toString(),
+                historyList.toJSONString(),
                 player.id);
     }
 }

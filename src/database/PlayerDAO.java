@@ -212,28 +212,7 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
             String intrinsic = dataArray.toJSONString();
             dataArray.clear();
 
-            dataArray.add(0); //bổ huyết
-            dataArray.add(0); //bổ khí
-            dataArray.add(0); //giáp xên
-            dataArray.add(0); //cuồng nộ
-            dataArray.add(0); //ẩn danh
-            dataArray.add(0); //bổ huyết
-            dataArray.add(0); //bổ khí
-            dataArray.add(0); //giáp xên
-            dataArray.add(0); //cuồng nộ
-            dataArray.add(0); //ẩn danh
-            dataArray.add(0); //mở giới hạn sức mạnh
-            dataArray.add(0); //máy dò
-            dataArray.add(0); //thức ăn cold
-            dataArray.add(0); //icon thức ăn cold
-            dataArray.add(0); //
-            dataArray.add(0); //
-            dataArray.add(0); //
-            dataArray.add(0); //
-            dataArray.add(0); //
-            dataArray.add(0); //
-            dataArray.add(0); //
-            String itemTime = dataArray.toJSONString();
+            String itemTime = PlayerDataCodec.defaultItemTimeJson();
             dataArray.clear();
             int taskIndex = (Manager.TEST) ? 28 : 0;
             dataArray.add(taskIndex); //id nhiệm vụ
@@ -615,36 +594,7 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
                 dataArray.clear();
 
                 //data item time
-                dataArray.add((player.itemTime.isUseBoHuyet ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeBoHuyet)) : 0));
-                dataArray.add((player.itemTime.isUseBoHuyet2 ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeBoHuyet2)) : 0));
-                dataArray.add((player.itemTime.isUseBoKhi ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeBoKhi)) : 0));
-                dataArray.add((player.itemTime.isUseBoKhi2 ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeBoKhi2)) : 0));
-                dataArray.add((player.itemTime.isUseGiapXen ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeGiapXen)) : 0));
-                dataArray.add((player.itemTime.isUseGiapXen2 ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeGiapXen2)) : 0));
-                dataArray.add((player.itemTime.isUseCuongNo ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeCuongNo)) : 0));
-                dataArray.add((player.itemTime.isUseCuongNo2 ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeCuongNo2)) : 0));
-                dataArray.add((player.itemTime.isUseAnDanh ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeAnDanh)) : 0));
-                dataArray.add((player.itemTime.isUseAnDanh2 ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeAnDanh2)) : 0));
-                dataArray.add((player.itemTime.isOpenPower ? (ItemTime.TIME_OPEN_POWER - (System.currentTimeMillis() - player.itemTime.lastTimeOpenPower)) : 0));
-                dataArray.add((player.itemTime.isUseMayDo ? (ItemTime.TIME_MAY_DO - (System.currentTimeMillis() - player.itemTime.lastTimeUseMayDo)) : 0));
-                dataArray.add((player.itemTime.isUseKhoBauX2 ? (ItemTime.TIME_MAY_DO - (System.currentTimeMillis() - player.itemTime.lastTimeUseKhoBauX2)) : 0));
-                dataArray.add((player.itemTime.isUseBuaSanta ? (ItemTime.TIME_BUA_SANTA - (System.currentTimeMillis() - player.itemTime.lastTimeBuaSanta)) : 0));
-
-                dataArray.add((player.itemTime.isEatMeal ? (ItemTime.TIME_EAT_MEAL - (System.currentTimeMillis() - player.itemTime.lastTimeEatMeal)) : 0));
-                dataArray.add(player.itemTime.iconMeal);
-                dataArray.add((player.itemTime.isUseTDLT ? ((player.itemTime.timeTDLT - (System.currentTimeMillis() - player.itemTime.lastTimeUseTDLT)) / 60 / 1000) : 0));
-                dataArray.add((player.itemTime.isUseCMS ? (ItemTime.TIME_CMS - (System.currentTimeMillis() - player.itemTime.lastTimeUseCMS)) : 0));
-                dataArray.add((player.itemTime.isUseGTPT ? (ItemTime.TIME_ITEM - (System.currentTimeMillis() - player.itemTime.lastTimeUseGTPT)) : 0));
-                dataArray.add((player.itemTime.isUseDK ? (ItemTime.TIME_DK - (System.currentTimeMillis() - player.itemTime.lastTimeUseDK)) : 0));
-                dataArray.add((player.itemTime.isUseRX ? ((player.itemTime.timeRX - (System.currentTimeMillis() - player.itemTime.lastTimeUseRX)) / 60 / 1000) : 0));
-                dataArray.add((player.itemTime.isEatMeal2 ? (ItemTime.TIME_EAT_MEAL - (System.currentTimeMillis() - player.itemTime.lastTimeEatMeal2)) : 0));
-                dataArray.add(player.itemTime.iconMeal2);
-                dataArray.add(0);
-                dataArray.add((player.itemTime.isUseNCD ? (ItemTime.TIME_NCD - (System.currentTimeMillis() - player.itemTime.lastTimeUseNCD)) : 0));
-                dataArray.add(0);
-                dataArray.add(0);
-                String itemTime = dataArray.toJSONString();
-                dataArray.clear();
+                String itemTime = PlayerDataCodec.encodeItemTime(player.itemTime, System.currentTimeMillis());
 
                 //data nhiệm vụ
                 dataArray.add(player.playerTask.taskMain.id);
@@ -824,12 +774,7 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
                 dataArray.clear();
 
                 //CDRD
-                dataArray.add(player.joinCDRD);
-                dataArray.add(player.lastTimeJoinCDRD);
-                dataArray.add(player.talkToThuongDe);
-                dataArray.add(player.talkToThanMeo);
-                String dataCDRD = dataArray.toJSONString();
-                dataArray.clear();
+                String dataCDRD = PlayerDataCodec.encodeConDuongRanDoc(player);
 
                 //Nhận Thỏi Vàng
                 dataArray.add(player.danhanthoivang);
@@ -862,14 +807,7 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
                 dataArray.clear();
 
                 //Data item event
-                dataArray.add(player.itemEvent.remainingTVGSCount);
-                dataArray.add(player.itemEvent.lastTVGSTime);
-                dataArray.add(player.itemEvent.remainingHHCount);
-                dataArray.add(player.itemEvent.lastHHTime);
-                dataArray.add(player.itemEvent.remainingBNCount);
-                dataArray.add(player.itemEvent.lastBNTime);
-                String dataItemEvent = dataArray.toJSONString();
-                dataArray.clear();
+                String dataItemEvent = PlayerDataCodec.encodeItemEvent(player.itemEvent);
 
                 //Data Luyện Tập
                 dataArray.add(player.levelLuyenTap);

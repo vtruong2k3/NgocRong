@@ -553,129 +553,8 @@ public class NTTSqlFetcher {
             dataArray.clear();
 
             //data item time
-            dataArray = (JSONArray) JSONValue.parse(rs.getString("data_item_time"));
-            int timeUseTDLT = 0;
-            int timeOpenPower = 0;
-            int timeMayDo = 0;
-            int timeKhoBauX2 = 0;
-            int timeBuaSanta = 0;
-            int timeMeal = 0;
-            int iconMeal = 0;
-            int timeUseCMS = 0;
-            int timeUseGTPT = 0;
-            int timeUseDK = 0;
-            int timeUseRX = 0;
-            int timeMeal2 = 0;
-            int iconMeal2 = 0;
-            int timeUseNCD = 0;
-            int timeBoHuyet = Integer.parseInt(String.valueOf(dataArray.get(0)));
-            int timeBoHuyet2 = Integer.parseInt(String.valueOf(dataArray.get(1)));
-            int timeBoKhi = Integer.parseInt(String.valueOf(dataArray.get(2)));
-            int timeBoKhi2 = Integer.parseInt(String.valueOf(dataArray.get(3)));
-            int timeGiapXen = Integer.parseInt(String.valueOf(dataArray.get(4)));
-            int timeGiapXen2 = Integer.parseInt(String.valueOf(dataArray.get(5)));
-            int timeCuongNo = Integer.parseInt(String.valueOf(dataArray.get(6)));
-            int timeCuongNo2 = Integer.parseInt(String.valueOf(dataArray.get(7)));
-            int timeAnDanh = Integer.parseInt(String.valueOf(dataArray.get(8)));
-            int timeAnDanh2 = Integer.parseInt(String.valueOf(dataArray.get(9)));
-            if (dataArray.size() > 10) {
-                timeOpenPower = Integer.parseInt(String.valueOf(dataArray.get(10)));
-            }
-            if (dataArray.size() > 11) {
-                timeMayDo = Integer.parseInt(String.valueOf(dataArray.get(11)));
-            }
-            if (dataArray.size() > 12) {
-                timeKhoBauX2 = Integer.parseInt(String.valueOf(dataArray.get(12)));
-            }
-            if (dataArray.size() > 13) {
-            }
-            if (dataArray.size() > 14) {
-                timeMeal = Integer.parseInt(String.valueOf(dataArray.get(14)));
-            }
-            if (dataArray.size() > 15) {
-                iconMeal = Integer.parseInt(String.valueOf(dataArray.get(15)));
-            }
-            if (dataArray.size() > 16) {
-                timeUseTDLT = Integer.parseInt(String.valueOf(dataArray.get(16)));
-            }
-            if (dataArray.size() > 17) {
-                timeUseCMS = Integer.parseInt(String.valueOf(dataArray.get(17)));
-            }
-            if (dataArray.size() > 18) {
-                timeUseGTPT = Integer.parseInt(String.valueOf(dataArray.get(18)));
-            }
-            if (dataArray.size() > 19) {
-                timeUseDK = Integer.parseInt(String.valueOf(dataArray.get(19)));
-            }
-            if (dataArray.size() > 20) {
-                timeUseRX = Integer.parseInt(String.valueOf(dataArray.get(20)));
-            }
-            if (dataArray.size() > 21) {
-                timeMeal2 = Integer.parseInt(String.valueOf(dataArray.get(21)));
-            }
-            if (dataArray.size() > 22) {
-                iconMeal2 = Integer.parseInt(String.valueOf(dataArray.get(22)));
-            }
-            if (dataArray.size() > 23) {
-            }
-            if (dataArray.size() > 24) {
-                timeUseNCD = Integer.parseInt(String.valueOf(dataArray.get(24)));
-            }
-            if (dataArray.size() > 25) {
-                timeBuaSanta = Integer.parseInt(String.valueOf(dataArray.get(25)));
-            }
-            if (dataArray.size() > 26) {
-            }
-
-            player.itemTime.lastTimeBoHuyet = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeBoHuyet);
-            player.itemTime.lastTimeBoKhi = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeBoKhi);
-            player.itemTime.lastTimeGiapXen = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeGiapXen);
-            player.itemTime.lastTimeCuongNo = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeCuongNo);
-            player.itemTime.lastTimeAnDanh = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeAnDanh);
-            player.itemTime.lastTimeBoHuyet2 = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeBoHuyet2);
-            player.itemTime.lastTimeBoKhi2 = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeBoKhi2);
-            player.itemTime.lastTimeGiapXen2 = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeGiapXen2);
-            player.itemTime.lastTimeCuongNo2 = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeCuongNo2);
-            player.itemTime.lastTimeAnDanh2 = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeAnDanh2);
-            player.itemTime.lastTimeOpenPower = System.currentTimeMillis() - (ItemTime.TIME_OPEN_POWER - timeOpenPower);
-            player.itemTime.lastTimeUseMayDo = System.currentTimeMillis() - (ItemTime.TIME_MAY_DO - timeMayDo);
-            player.itemTime.lastTimeUseKhoBauX2 = System.currentTimeMillis() - (ItemTime.TIME_MAY_DO2 - timeKhoBauX2);
-            player.itemTime.lastTimeBuaSanta = System.currentTimeMillis() - (ItemTime.TIME_BUA_SANTA - timeBuaSanta);
-            player.itemTime.lastTimeEatMeal = System.currentTimeMillis() - (ItemTime.TIME_EAT_MEAL - timeMeal);
-            player.itemTime.timeTDLT = timeUseTDLT * 60 * 1000;
-            player.itemTime.lastTimeUseTDLT = System.currentTimeMillis();
-            player.itemTime.lastTimeUseCMS = System.currentTimeMillis() - (ItemTime.TIME_CMS - timeUseCMS);
-            player.itemTime.lastTimeUseGTPT = System.currentTimeMillis() - (ItemTime.TIME_ITEM - timeUseGTPT);
-            player.itemTime.lastTimeUseDK = System.currentTimeMillis() - (ItemTime.TIME_DK - timeUseDK);
-            player.itemTime.timeRX = timeUseRX * 60 * 1000;
-            player.itemTime.lastTimeUseRX = System.currentTimeMillis();
-            player.itemTime.lastTimeEatMeal2 = System.currentTimeMillis() - (ItemTime.TIME_EAT_MEAL - timeMeal2);
-            player.itemTime.lastTimeUseNCD = System.currentTimeMillis() - (ItemTime.TIME_NCD - timeUseNCD);
-
-            player.itemTime.iconMeal = iconMeal;
-            player.itemTime.isEatMeal = timeMeal != 0;
-            player.itemTime.isUseBoHuyet = timeBoHuyet != 0;
-            player.itemTime.isUseBoKhi = timeBoKhi != 0;
-            player.itemTime.isUseGiapXen = timeGiapXen != 0;
-            player.itemTime.isUseCuongNo = timeCuongNo != 0;
-            player.itemTime.isUseAnDanh = timeAnDanh != 0;
-            player.itemTime.isUseBoHuyet2 = timeBoHuyet2 != 0;
-            player.itemTime.isUseBoKhi2 = timeBoKhi2 != 0;
-            player.itemTime.isUseGiapXen2 = timeGiapXen2 != 0;
-            player.itemTime.isUseCuongNo2 = timeCuongNo2 != 0;
-            player.itemTime.isUseAnDanh2 = timeAnDanh2 != 0;
-            player.itemTime.isOpenPower = timeOpenPower != 0;
-            player.itemTime.isUseMayDo = timeMayDo != 0;
-            player.itemTime.isUseKhoBauX2 = timeKhoBauX2 != 0;
-            player.itemTime.isUseBuaSanta = timeBuaSanta != 0;
-            player.itemTime.isUseTDLT = timeUseTDLT != 0;
-            player.itemTime.isUseCMS = timeUseCMS != 0;
-            player.itemTime.isUseGTPT = timeUseGTPT != 0;
-            player.itemTime.isUseDK = timeUseDK != 0;
-            player.itemTime.isUseRX = timeUseRX != 0;
-            player.itemTime.iconMeal2 = iconMeal2;
-            player.itemTime.isEatMeal2 = timeMeal2 != 0;
-            player.itemTime.isUseNCD = timeUseNCD != 0;
+            PlayerDataCodec.decodeItemTime(rs.getString("data_item_time"), player.itemTime,
+                    System.currentTimeMillis(), (int) player.id, null);
             dataArray.clear();
 
             //data nhiệm vụ
@@ -909,32 +788,11 @@ public class NTTSqlFetcher {
             player.lastTimeJoinDT = rs.getLong("doanhtrai");
 
             //Data CDRD
-            try {
-                dataArray = (JSONArray) JSONValue.parse(rs.getString("conduongrandoc"));
-                player.joinCDRD = Boolean.parseBoolean(dataArray.get(0).toString());
-                player.lastTimeJoinCDRD = Long.parseLong(dataArray.get(1).toString());
-                player.talkToThuongDe = Boolean.parseBoolean(dataArray.get(2).toString());
-                player.talkToThanMeo = Boolean.parseBoolean(dataArray.get(2).toString());
-                if (player.clan.ConDuongRanDoc == null || player.lastTimeJoinCDRD != player.clan.lastTimeOpenConDuongRanDoc) {
-                    player.joinCDRD = false;
-                    player.talkToThuongDe = false;
-                    player.talkToThanMeo = false;
-                }
-            } catch (Exception e) {
-                player.joinCDRD = false;
-                player.lastTimeJoinCDRD = 0;
-                player.talkToThuongDe = false;
-                player.talkToThanMeo = false;
-            }
+            PlayerDataCodec.decodeConDuongRanDoc(rs.getString("conduongrandoc"), player, null);
 
             // Sư phụ không tấn công
-            try {
-                player.doesNotAttack = rs.getBoolean("masterDoesAttack");
-                player.lastTimePlayerNotAttack = System.currentTimeMillis();
-            } catch (Exception e) {
-                player.doesNotAttack = false;
-                player.lastTimePlayerNotAttack = System.currentTimeMillis();
-            }
+            player.doesNotAttack = PlayerDataCodec.readMasterDoesNotAttack(rs, (int) player.id, null);
+            player.lastTimePlayerNotAttack = System.currentTimeMillis();
 
             //data Nhận Thỏi Vàng
             try {
@@ -988,43 +846,7 @@ public class NTTSqlFetcher {
             player.event.setEventPoint(evPoint);
 
             //data item event
-            try {
-                dataArray = (JSONArray) JSONValue.parse(rs.getString("data_item_event"));
-                player.itemEvent.remainingTVGSCount = Integer.parseInt(dataArray.get(0).toString());
-                player.itemEvent.lastTVGSTime = Long.parseLong(dataArray.get(1).toString());
-                player.itemEvent.remainingHHCount = Integer.parseInt(dataArray.get(2).toString());
-                player.itemEvent.lastHHTime = Long.parseLong(dataArray.get(3).toString());
-                player.itemEvent.remainingBNCount = Integer.parseInt(dataArray.get(4).toString());
-                player.itemEvent.lastBNTime = Long.parseLong(dataArray.get(5).toString());
-                player.itemEvent.remainingBanhQuyCount = Integer.parseInt(dataArray.get(6).toString());
-                player.itemEvent.lastItemBanhQuy = Long.parseLong(dataArray.get(7).toString());
-                player.itemEvent.remainingKeoNguoiTuyetCount = Integer.parseInt(dataArray.get(8).toString());
-                player.itemEvent.lastItemKeoNguoiTuyet = Long.parseLong(dataArray.get(9).toString());
-                player.itemEvent.remainingCaTuyetCount = Integer.parseInt(dataArray.get(10).toString());
-                player.itemEvent.lastItemCaTuyet = Long.parseLong(dataArray.get(11).toString());
-                player.itemEvent.remainingChuongDongCount = Integer.parseInt(dataArray.get(12).toString());
-                player.itemEvent.lastItemChuongDong = Long.parseLong(dataArray.get(13).toString());
-                player.itemEvent.remainingKeoDuongCount = Integer.parseInt(dataArray.get(14).toString());
-                player.itemEvent.lastItemKeoDuong = Long.parseLong(dataArray.get(15).toString());
-            } catch (Exception e) {
-                player.itemEvent.remainingTVGSCount = 0;
-                player.itemEvent.lastTVGSTime = 0;
-                player.itemEvent.remainingHHCount = 0;
-                player.itemEvent.lastHHTime = 0;
-                player.itemEvent.remainingBNCount = 0;
-                player.itemEvent.lastBNTime = 0;
-                player.itemEvent.remainingBanhQuyCount = 0;
-                player.itemEvent.lastItemBanhQuy = 0;
-                player.itemEvent.remainingCaTuyetCount = 0;
-                player.itemEvent.lastItemCaTuyet = 0;
-                player.itemEvent.remainingChuongDongCount = 0;
-                player.itemEvent.lastItemChuongDong = 0;
-                player.itemEvent.remainingKeoDuongCount = 0;
-                player.itemEvent.lastItemKeoDuong = 0;
-                player.itemEvent.remainingKeoNguoiTuyetCount = 0;
-                player.itemEvent.lastItemKeoNguoiTuyet = 0;
-
-            }
+            PlayerDataCodec.decodeItemEvent(rs.getString("data_item_event"), player.itemEvent, (int) player.id, null);
             //data luyện tập
             try {
                 dataArray = (JSONArray) JSONValue.parse(rs.getString("data_luyentap"));

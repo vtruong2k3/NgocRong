@@ -20,11 +20,20 @@ import player.Service.FriendAndEnemyService;
 import player.Service.InventoryService;
 import services.ItemService;
 import services.shenron.SummonDragon;
+import data.BlackGokuResultSet;
 import data.DataGame;
 import data.IconProvider;
 import data.ImageRequestPolicy;
 import data.JdbcExecutor;
 import data.JdbcTransaction;
+import database.PlayerDataCodec;
+import clan.Clan;
+import dungeon.SnakeWay;
+import item.ItemTime;
+import matches.The23rdMartialArtCongress.SuperRankBuilder;
+import org.json.simple.JSONArray;
+import org.json.simple.JSONObject;
+import org.json.simple.JSONValue;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -151,6 +160,8 @@ public final class TestSuite {
             testTournamentRealTimeAndRewards();
             testTreasureUnderSeaBossStats();
             testItemBodyToBoxAndEnemyList();
+            testPlayerDataCodecCompatibility();
+            testSuperRankHistoryCodecAndPersistence();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -3459,6 +3470,303 @@ public final class TestSuite {
         } finally {
             Manager.ITEM_TEMPLATES.clear();
         }
+    }
+
+    private static void testPlayerDataCodecCompatibility() {
+        List<String> diagnostics = new ArrayList<>();
+        long now = 1_700_000_000_000L;
+
+        // 1. masterDoesNotAttack reads TEXT '1'/'0', 'true'/'false', Boolean, and legacy fallback cleanly
+        equal(true, PlayerDataCodec.readMasterDoesNotAttack(
+                singleRowResultSet(Map.of("masterDoesNotAttack", "1")), 101, diagnostics),
+                "TEXT '1' masterDoesNotAttack must read true");
+        equal(false, PlayerDataCodec.readMasterDoesNotAttack(
+                singleRowResultSet(Map.of("masterDoesNotAttack", "0")), 101, diagnostics),
+                "TEXT '0' masterDoesNotAttack must read false");
+        equal(true, PlayerDataCodec.readMasterDoesNotAttack(
+                singleRowResultSet(Map.of("masterDoesNotAttack", "true")), 101, diagnostics),
+                "TEXT 'true' masterDoesNotAttack must read true");
+        equal(true, PlayerDataCodec.readMasterDoesNotAttack(
+                singleRowResultSet(Map.of("masterDoesAttack", Boolean.TRUE)), 101, diagnostics),
+                "Fallback legacy column still supported only when canonical is null");
+        check(diagnostics.isEmpty(), "Valid masterDoesNotAttack produces no diagnostics");
+
+        // 2. data_item_time Bua Santa normalized at index 13; never reads/sums legacy index 25
+        Player player = new Player();
+        player.id = 102;
+        player.itemTime.isUseBuaSanta = true;
+        player.itemTime.lastTimeBuaSanta = now - (ItemTime.TIME_BUA_SANTA - 420_000L);
+        String encodedTime = PlayerDataCodec.encodeItemTime(player.itemTime, now);
+        JSONArray parsedTime = (JSONArray) JSONValue.parse(encodedTime);
+        equal(PlayerDataCodec.ITEM_TIME_LENGTH, parsedTime.size(), "Encoded item_time has 27 slots");
+        equal(420_000L, ((Number) parsedTime.get(PlayerDataCodec.INDEX_BUA_SANTA)).longValue(),
+                "Bua Santa encoded at canonical index 13");
+        equal(0L, ((Number) parsedTime.get(PlayerDataCodec.INDEX_LEGACY_BUA_SANTA)).longValue(),
+                "Legacy index 25 written as 0");
+        equal(PlayerDataCodec.ITEM_TIME_LENGTH,
+                ((JSONArray) JSONValue.parse(PlayerDataCodec.defaultItemTimeJson())).size(),
+                "New-player default item_time also has 27 slots");
+
+        // Conflicting indices (idx13=120_000, idx25=900_000) keeps idx13 without adding
+        parsedTime.set(PlayerDataCodec.INDEX_BUA_SANTA, 120_000);
+        parsedTime.set(PlayerDataCodec.INDEX_LEGACY_BUA_SANTA, 900_000);
+        ItemTime decoded = new ItemTime(player);
+        PlayerDataCodec.decodeItemTime(parsedTime.toJSONString(), decoded, now, 102, diagnostics);
+        check(decoded.isUseBuaSanta, "Active Bua Santa at index 13 sets flag true");
+        equal(now - (ItemTime.TIME_BUA_SANTA - 120_000L), decoded.lastTimeBuaSanta,
+                "Conflicting index 13 vs 25 keeps only index 13 (no sum)");
+
+        // Legacy-only idx25=900_000 with idx13=0 stays false under canonical index 13
+        parsedTime.set(PlayerDataCodec.INDEX_BUA_SANTA, 0);
+        PlayerDataCodec.decodeItemTime(parsedTime.toJSONString(), decoded, now, 102, diagnostics);
+        check(!decoded.isUseBuaSanta, "Expired/zero idx13 ignores stale idx25 value");
+
+        // Expired Santa on encode serializes as 0 (not negative), and short array [5000] decodes safely
+        decoded.isUseBuaSanta = true;
+        decoded.lastTimeBuaSanta = now - ItemTime.TIME_BUA_SANTA - 5_000L;
+        JSONArray reEncoded = (JSONArray) JSONValue.parse(PlayerDataCodec.encodeItemTime(decoded, now));
+        equal(0L, ((Number) reEncoded.get(PlayerDataCodec.INDEX_BUA_SANTA)).longValue(),
+                "Expired buff encodes as 0 instead of negative");
+        PlayerDataCodec.decodeItemTime("[5000]", decoded, now, 102, diagnostics);
+        check(decoded.isUseBoHuyet && !decoded.isUseBuaSanta, "Short item_time decodes without IndexOutOfBounds");
+
+        // Roundtrip read -> write -> read preserves remaining duration
+        String rtJson = PlayerDataCodec.encodeItemTime(player.itemTime, now);
+        ItemTime rt1 = new ItemTime(player);
+        PlayerDataCodec.decodeItemTime(rtJson, rt1, now, 102, diagnostics);
+        String rtJson2 = PlayerDataCodec.encodeItemTime(rt1, now);
+        ItemTime rt2 = new ItemTime(player);
+        PlayerDataCodec.decodeItemTime(rtJson2, rt2, now, 102, diagnostics);
+        equal(rt1.isUseBuaSanta, rt2.isUseBuaSanta, "Double roundtrip preserves Bua Santa active state");
+        equal(rt1.lastTimeBuaSanta, rt2.lastTimeBuaSanta, "Double roundtrip preserves Bua Santa timestamp");
+
+        // 3. data_item_event handles 0-, 6-, 16-element arrays, partial corruption, and 2-cycle roundtrip
+        diagnostics.clear();
+        player.itemEvent.remainingTVGSCount = 3;
+        player.itemEvent.lastTVGSTime = 1_111L;
+        player.itemEvent.remainingHHCount = 4;
+        player.itemEvent.lastHHTime = 2_222L;
+        player.itemEvent.remainingBNCount = 5;
+        player.itemEvent.lastBNTime = 3_333L;
+        player.itemEvent.remainingBanhQuyCount = 6;
+        player.itemEvent.lastItemBanhQuy = 4_444L;
+        player.itemEvent.remainingKeoNguoiTuyetCount = 7;
+        player.itemEvent.lastItemKeoNguoiTuyet = 5_555L;
+        player.itemEvent.remainingCaTuyetCount = 8;
+        player.itemEvent.lastItemCaTuyet = 6_666L;
+        player.itemEvent.remainingChuongDongCount = 9;
+        player.itemEvent.lastItemChuongDong = 7_777L;
+        player.itemEvent.remainingKeoDuongCount = 10;
+        player.itemEvent.lastItemKeoDuong = 8_888L;
+
+        String eventJson16 = PlayerDataCodec.encodeItemEvent(player.itemEvent);
+        equal(PlayerDataCodec.ITEM_EVENT_LENGTH, ((JSONArray) JSONValue.parse(eventJson16)).size(),
+                "encodeItemEvent writes all 16 elements");
+        Player restored = new Player();
+        PlayerDataCodec.decodeItemEvent(eventJson16, restored.itemEvent, 103, diagnostics);
+        equal(eventJson16, PlayerDataCodec.encodeItemEvent(restored.itemEvent),
+                "Two-pass itemEvent read-write-read roundtrip is lossless");
+
+        Player shortEventPlayer = new Player();
+        PlayerDataCodec.decodeItemEvent("[7,100,8,200,9,\"bad\",11]", shortEventPlayer.itemEvent, 103, diagnostics);
+        equal(7, shortEventPlayer.itemEvent.remainingTVGSCount, "Valid elements before corrupt index preserved");
+        equal(8, shortEventPlayer.itemEvent.remainingHHCount, "Valid HH preserved");
+        equal(9, shortEventPlayer.itemEvent.remainingBNCount, "Valid BN preserved");
+        equal(0L, shortEventPlayer.itemEvent.lastBNTime, "Corrupt element falls back to 0");
+        equal(11, shortEventPlayer.itemEvent.remainingBanhQuyCount, "Valid element after corrupt slot preserved");
+        check(diagnostics.stream().anyMatch(d -> d.contains("P1-01/DATA_ITEM_EVENT_ELEM:player=103")),
+                "Corrupt itemEvent slot emits diagnostic code with player ID");
+
+        // 4. conduongrandoc reads ThuongDe[2] and ThanMeo[3] across all 4 boolean combinations + expiry
+        Clan activeClan = new Clan();
+        activeClan.ConDuongRanDoc = new SnakeWay(1);
+        activeClan.lastTimeOpenConDuongRanDoc = 555_000L;
+        boolean[][] combos = {{false, false}, {true, false}, {false, true}, {true, true}};
+        for (boolean[] combo : combos) {
+            Player cdrdPlayer = new Player();
+            cdrdPlayer.id = 104;
+            cdrdPlayer.clan = activeClan;
+            cdrdPlayer.joinCDRD = true;
+            cdrdPlayer.lastTimeJoinCDRD = 555_000L;
+            cdrdPlayer.talkToThuongDe = combo[0];
+            cdrdPlayer.talkToThanMeo = combo[1];
+            String cdrdJson = PlayerDataCodec.encodeConDuongRanDoc(cdrdPlayer);
+            Player cdrdRead = new Player();
+            cdrdRead.id = 104;
+            cdrdRead.clan = activeClan;
+            PlayerDataCodec.decodeConDuongRanDoc(cdrdJson, cdrdRead, diagnostics);
+            check(cdrdRead.joinCDRD && cdrdRead.talkToThuongDe == combo[0] && cdrdRead.talkToThanMeo == combo[1],
+                    "CDRD flags match (" + combo[0] + "," + combo[1] + ")");
+        }
+        Player expiredCdrd = new Player();
+        expiredCdrd.id = 105;
+        expiredCdrd.clan = activeClan;
+        PlayerDataCodec.decodeConDuongRanDoc("[true,111000,true,true]", expiredCdrd, diagnostics);
+        check(!expiredCdrd.joinCDRD && !expiredCdrd.talkToThuongDe && !expiredCdrd.talkToThanMeo,
+                "Mismatched CDRD timestamp clears stale flags");
+        Player soloCdrd = new Player();
+        soloCdrd.id = 106;
+        soloCdrd.clan = null;
+        PlayerDataCodec.decodeConDuongRanDoc("[true,555000,true,true]", soloCdrd, diagnostics);
+        check(!soloCdrd.talkToThuongDe && !soloCdrd.talkToThanMeo,
+                "Null clan decodes CDRD safely without throwing");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testSuperRankHistoryCodecAndPersistence() throws Exception {
+        // 1. Mixed new JSONObject, legacy String-encoded JSONObject, and corrupt element
+        JSONArray mixed = new JSONArray();
+        JSONObject obj1 = new JSONObject();
+        obj1.put("event", "Thắng Đối Thủ 1");
+        obj1.put("timestamp", 1_700_000_100L);
+        mixed.add(obj1);
+        JSONObject legacyObj = new JSONObject();
+        legacyObj.put("event", "Thua Đối Thủ 2");
+        legacyObj.put("timestamp", 1_700_000_200L);
+        mixed.add(legacyObj.toJSONString()); // legacy double-string format
+        mixed.add("not-valid-json");
+        JSONObject badTs = new JSONObject();
+        badTs.put("event", "InvalidTs");
+        badTs.put("timestamp", "nan");
+        mixed.add(badTs);
+
+        List<SuperRankDAO.HistoryEntry> parsed = SuperRankDAO.parseHistoryEntries(mixed.toJSONString());
+        equal(2, parsed.size(), "Corrupt history element skipped while keeping both valid new+legacy items");
+        equal("Thắng Đối Thủ 1", parsed.get(0).event(), "Entry 0 event preserved");
+        equal(1_700_000_100L, parsed.get(0).timestamp(), "Entry 0 timestamp preserved");
+        equal("Thua Đối Thủ 2", parsed.get(1).event(), "Legacy string entry 1 parsed seamlessly");
+        equal(1_700_000_200L, parsed.get(1).timestamp(), "Legacy entry 1 timestamp preserved");
+        equal(0, SuperRankDAO.parseHistoryEntries("not-an-array").size(), "Corrupt top-level returns empty list");
+
+        // 2. Shared reader works identically in readData (UI) and loadFromResultSet (login), idempotent on reload
+        JSONObject infoJson = new JSONObject();
+        infoJson.put("head", 10L);
+        infoJson.put("body", 20L);
+        infoJson.put("leg", 30L);
+        infoJson.put("hp", 50000L);
+        infoJson.put("dame", 2500L);
+        infoJson.put("def", 100L);
+        Map<String, Object> row = new HashMap<>();
+        row.put("player_id", 777);
+        row.put("name", "SuperRankTester");
+        row.put("rank", 5);
+        row.put("last_pk_time", System.currentTimeMillis());
+        row.put("last_reward_time", 0L);
+        row.put("ticket", 3);
+        row.put("win", 12);
+        row.put("lose", 4);
+        row.put("info", infoJson.toJSONString());
+        row.put("history", mixed.toJSONString());
+        BlackGokuResultSet fakeRs = singleRowResultSet(row);
+
+        SuperRankBuilder uiBuilder = SuperRankDAO.readData(fakeRs);
+        check(uiBuilder.getInfo().contains("12:4"), "UI info shows win:lose");
+        check(uiBuilder.getInfo().contains("Thắng Đối Thủ 1") && uiBuilder.getInfo().contains("Thua Đối Thủ 2"),
+                "UI info contains both valid history entries");
+
+        Player loaded = new Player();
+        loaded.id = 777;
+        loaded.name = "SuperRankTester";
+        for (int i = 0; i < 8; i++) {
+            loaded.inventory.itemsBody.add(ItemService.gI().createItemNull());
+        }
+        SuperRankDAO.loadFromResultSet(loaded, fakeRs);
+        SuperRankDAO.loadFromResultSet(loaded, fakeRs); // reload must not duplicate
+        equal(2, loaded.superRank.history.size(), "Login loader keeps 2 history entries without duplication");
+        equal(2, loaded.superRank.lastTime.size(), "Login loader keeps 2 timestamps");
+        equal("Thua Đối Thủ 2", loaded.superRank.history.get(1), "Order preserved in login loader");
+        equal(1_700_000_200L, loaded.superRank.lastTime.get(1).longValue(), "Timestamp matches in login loader");
+
+        // 3. updateData writes direct JSONObject elements (not nested Strings) matching each timestamp
+        List<Object[]> capturedArgs = new ArrayList<>();
+        Connection fakeCon = (Connection) Proxy.newProxyInstance(
+                TestSuite.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (proxy, method, methodArgs) -> {
+                    String name = method.getName();
+                    if ("prepareStatement".equals(name)) {
+                        List<Object> params = new ArrayList<>();
+                        return Proxy.newProxyInstance(
+                                TestSuite.class.getClassLoader(),
+                                new Class<?>[]{PreparedStatement.class},
+                                (p, m, a) -> {
+                                    String pm = m.getName();
+                                    if ("setObject".equals(pm) && a != null && a.length == 2) {
+                                        int idx = (Integer) a[0] - 1;
+                                        while (params.size() <= idx) {
+                                            params.add(null);
+                                        }
+                                        params.set(idx, a[1]);
+                                    } else if ("executeUpdate".equals(pm)) {
+                                        capturedArgs.add(params.toArray());
+                                        return 1;
+                                    }
+                                    return defaultValue(m.getReturnType());
+                                });
+                    }
+                    return defaultValue(method.getReturnType());
+                });
+
+        SuperRankDAO.updateData(fakeCon, loaded);
+        equal(1, capturedArgs.size(), "updateData executes parameterized UPDATE once");
+        String writtenHistoryJson = String.valueOf(capturedArgs.get(0)[8]);
+        JSONArray writtenArray = (JSONArray) JSONValue.parse(writtenHistoryJson);
+        equal(2, writtenArray.size(), "Written history array contains 2 items");
+        check(writtenArray.get(0) instanceof JSONObject && writtenArray.get(1) instanceof JSONObject,
+                "Serialized history elements must be direct JSONObjects, not wrapped Strings");
+
+        // 4. P0-06 compatibility: skipDatabaseSaveAfterTradeFailure guards updatePlayer
+        loaded.idMark.setLoadedAllDataPlayer(true);
+        loaded.skipDatabaseSaveAfterTradeFailure = true;
+        SuperRankDAO.updatePlayer(loaded); // returns early without throwing/connecting to DB
+    }
+
+    private static BlackGokuResultSet singleRowResultSet(Map<String, Object> row) {
+        return (BlackGokuResultSet) Proxy.newProxyInstance(
+                TestSuite.class.getClassLoader(),
+                new Class<?>[]{BlackGokuResultSet.class},
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    if ("first".equals(name) || "next".equals(name) || "gotoFirst".equals(name) || "gotoLast".equals(name)) {
+                        return true;
+                    }
+                    if ("getRows".equals(name)) {
+                        return 1;
+                    }
+                    if (args != null && args.length == 1 && args[0] instanceof String col) {
+                        Object val = row.get(col);
+                        if (val == null) {
+                            for (Map.Entry<String, Object> entry : row.entrySet()) {
+                                if (entry.getKey().equalsIgnoreCase(col)) {
+                                    val = entry.getValue();
+                                    break;
+                                }
+                            }
+                        }
+                        if ("getObject".equals(name)) {
+                            return val;
+                        }
+                        if ("getString".equals(name)) {
+                            return val == null ? null : String.valueOf(val);
+                        }
+                        if ("getInt".equals(name)) {
+                            return val instanceof Number n ? n.intValue() : 0;
+                        }
+                        if ("getLong".equals(name)) {
+                            return val instanceof Number n ? n.longValue() : 0L;
+                        }
+                        if ("getBoolean".equals(name)) {
+                            if (val instanceof Boolean b) {
+                                return b;
+                            }
+                            if (val instanceof Number n) {
+                                return n.intValue() != 0;
+                            }
+                            return "1".equals(val) || "true".equalsIgnoreCase(String.valueOf(val));
+                        }
+                    }
+                    return defaultValue(method.getReturnType());
+                });
     }
 
     private static void check(boolean condition, String message) {
