@@ -3,61 +3,87 @@ package network;
 import lombok.NonNull;
 import lombok.Setter;
 
-import java.util.concurrent.BlockingDeque;
-import java.util.concurrent.LinkedBlockingDeque;
-import java.util.concurrent.TimeUnit;
-
 import interfaces.IMessageHandler;
 import interfaces.ISession;
 
 public class QueueHandler implements Runnable {
-    private ISession session;
-    private BlockingDeque<Message> messages;
+
+    public static final int DEFAULT_CAPACITY = 500;
+
+    private volatile ISession session;
+    private volatile BoundedPacketQueue queue;
+    private final NetworkMetrics metrics;
     @Setter
     private IMessageHandler messageHandler;
 
     public QueueHandler(@NonNull ISession session) {
-        try {
-            this.session = session;
-            this.messages = new LinkedBlockingDeque<>();
-        } catch (Exception ignored) {
-        }
+        this(session, DEFAULT_CAPACITY, NetworkMetrics.DEFAULT);
+    }
+
+    public QueueHandler(@NonNull ISession session, int capacity, NetworkMetrics metrics) {
+        this.session = session;
+        this.metrics = metrics != null ? metrics : NetworkMetrics.DEFAULT;
+        this.queue = new BoundedPacketQueue(capacity, true, this.metrics);
     }
 
     @Override
     public void run() {
         try {
-            while (session.isConnected()) {
-                while (!messages.isEmpty()) {
-                    Message message = messages.poll(5, TimeUnit.SECONDS);
-                    if (message != null) {
-                        this.messageHandler.onMessage(this.session, message);
-                        message.cleanup();
-                    }
+            while (true) {
+                ISession currentSession = this.session;
+                BoundedPacketQueue activeQueue = this.queue;
+                if (currentSession == null || activeQueue == null || activeQueue.isClosed() || !currentSession.isConnected()) {
+                    break;
                 }
-                TimeUnit.MILLISECONDS.sleep(33); //~30FPS
+                Message message = activeQueue.takeNext();
+                if (message == null) {
+                    break;
+                }
+                try {
+                    IMessageHandler handler = this.messageHandler;
+                    if (handler != null && currentSession.isConnected()) {
+                        handler.onMessage(currentSession, message);
+                    }
+                } finally {
+                    message.cleanup();
+                }
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } catch (Exception ignored) {
+        } finally {
+            metrics.recordQueueHandlerStopped();
         }
     }
 
-    public void addMessage(Message msg) {
-        try {
-            if (session.isConnected() && messages.size() < 500) {
-                messages.add(msg);
-            }
-        } catch (Exception ignored) {
+    public boolean addMessage(Message msg) {
+        if (msg == null) {
+            return false;
         }
+        ISession currentSession = this.session;
+        BoundedPacketQueue activeQueue = this.queue;
+        if (currentSession == null || activeQueue == null || !currentSession.isConnected()) {
+            msg.cleanup();
+            return false;
+        }
+        return activeQueue.enqueue(msg);
+    }
+
+    public int getQueueSize() {
+        BoundedPacketQueue activeQueue = this.queue;
+        return activeQueue != null ? activeQueue.size() : 0;
     }
 
     public void close() {
-        if (messages != null) {
-            messages.clear();
+        BoundedPacketQueue activeQueue = this.queue;
+        if (activeQueue != null) {
+            activeQueue.close();
         }
     }
 
     public void dispose() {
+        close();
         this.session = null;
-        this.messages = null;
+        this.messageHandler = null;
     }
 }

@@ -5,22 +5,29 @@ import java.net.Socket;
 import lombok.Setter;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import interfaces.IMessageSendCollect;
 import interfaces.ISession;
+import interfaces.ISessionAcceptHandler;
 import consts.Cmd_message;
 import consts.SocketType;
 
 public final class Collector implements Runnable {
 
-    private ISession session;
-    private DataInputStream dis;
+    private volatile ISession session;
+    private volatile DataInputStream dis;
+    private final NetworkMetrics metrics;
+    private final AtomicBoolean closed = new AtomicBoolean(false);
     @Setter
     private IMessageSendCollect collect;
-//    @Setter
-//    private IMessageHandler messageHandler;
 
     public Collector(ISession session, Socket socket) {
+        this(session, socket, NetworkMetrics.DEFAULT);
+    }
+
+    public Collector(ISession session, Socket socket, NetworkMetrics metrics) {
         this.session = session;
+        this.metrics = metrics != null ? metrics : NetworkMetrics.DEFAULT;
         this.setSocket(socket);
     }
 
@@ -34,43 +41,66 @@ public final class Collector implements Runnable {
 
     @Override
     public void run() {
+        ISession activeSession = this.session;
         try {
-            while (session != null && session.isConnected()) {
-                final Message msg = this.collect.readMessage(this.session, this.dis);
+            while (!closed.get() && (activeSession = this.session) != null && activeSession.isConnected()) {
+                IMessageSendCollect reader = this.collect;
+                DataInputStream input = this.dis;
+                if (reader == null || input == null) {
+                    break;
+                }
+                final Message msg = reader.readMessage(activeSession, input);
+                if (msg == null) {
+                    break;
+                }
                 if (msg.command == Cmd_message.GET_SESSION_ID) {
-                    if (session.getSocketType() == SocketType.SERVER) {
-                        this.session.sendKey();
+                    if (activeSession.getSocketType() == SocketType.SERVER) {
+                        activeSession.sendKey();
+                        metrics.recordHandshakeCompleted();
                     } else {
-                        this.session.setKey(msg);
+                        activeSession.setKey(msg);
                     }
                     msg.cleanup();
                 } else {
-//                    this.messageHandler.onMessage(this.session, msg);
-                    this.session.getQueueHandler().addMessage(msg);
+                    QueueHandler queueHandler = activeSession.getQueueHandler();
+                    if (queueHandler != null) {
+                        queueHandler.addMessage(msg);
+                    } else {
+                        msg.cleanup();
+                    }
                 }
-//                msg.cleanup();
             }
         } catch (Exception ignored) {
-        }
-        try {
-            Network.gI().getAcceptHandler().sessionDisconnect(session);
-        } catch (Exception ignored) {
-        }
-        if (this.session != null) {
-            this.session.disconnect();
+        } finally {
+            metrics.recordCollectorStopped();
+            ISession sessionToClose = activeSession != null ? activeSession : this.session;
+            if (sessionToClose != null) {
+                try {
+                    ISessionAcceptHandler handler = Network.gI().getAcceptHandler();
+                    if (handler != null) {
+                        handler.sessionDisconnect(sessionToClose);
+                    }
+                } catch (Exception ignored) {
+                }
+                sessionToClose.disconnect();
+            }
         }
     }
 
     public void close() {
-        if (dis != null) {
-            try {
-                dis.close();
-            } catch (IOException ignored) {
+        if (closed.compareAndSet(false, true)) {
+            DataInputStream input = this.dis;
+            if (input != null) {
+                try {
+                    input.close();
+                } catch (IOException ignored) {
+                }
             }
         }
     }
 
     public void dispose() {
+        close();
         session = null;
         dis = null;
         collect = null;

@@ -4,6 +4,17 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 16/12/2026 · P1-05 · Vòng đời kết nối, hàng đợi FIFO có giới hạn và đo luồng mạng (`NetworkMetrics`) · Chờ kiểm thử tải nhiều client thật
+
+- **Thay đổi:**
+  - Tạo [NetworkMetrics.java](src/network/NetworkMetrics.java) và [BoundedPacketQueue.java](src/network/BoundedPacketQueue.java): phân biệt rõ luồng được tạo với luồng thực chạy sau bắt tay (`collectorsStarted`/`queueHandlersStarted`/`sendersStarted`, `handshakesCompleted`), đo kích thước hiện tại & cực đại hàng đợi vào/ra, thời gian chờ và số gói bị bỏ qua (`inboundDropped`/`outboundDropped`); thay vòng dò `33 ms` ở `QueueHandler` và `Sender` bằng hàng đợi FIFO chặn `take()` kèm gói đánh thức `WAKE_SENTINEL` khi đóng và khóa đồng bộ cập nhật độ sâu hàng đợi.
+  - Cập nhật [Session.java](src/network/Session.java), [Collector.java](src/network/Collector.java), [QueueHandler.java](src/network/QueueHandler.java), [Sender.java](src/network/Sender.java), [SessionManager.java](src/network/SessionManager.java), [Network.java](src/network/Network.java) và [Client.java](src/server/Client.java): idempotent `disconnect()`/`dispose()` một lần duy nhất, đặt tên `tQueueHandler`, giới hạn hàng đợi ra `2048` (`slowClientDisconnects` khi client đọc chậm tràn liên tiếp), `SessionManager` dùng `CopyOnWriteArrayList` + `ConcurrentHashMap` (`findByID` không phụ thuộc thứ tự tăng dần), `Network.run()` chỉ đưa vào `SessionManager` khi `session.isConnected()` (chặn phiên mồ côi khi bị `sessionInit` từ chối), và sửa dọn khóa tức thì ở `TaskScheduler.scheduleKeyedOnce`.
+- **Kiểm thử & đóng gói:**
+  - Thêm `testNetworkSessionLifecycleAndOrdering` trong [TestSuite.java](test/TestSuite.java) (ngắt trước/sau bắt tay, đóng trùng đa luồng 1 lần, 50 gói vào/ra đúng FIFO qua loopback TCP, client đọc chậm tràn ngưỡng tự ngắt, kết nối lại, từ chối phiên đã ngắt ở `SessionManager`).
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` đạt **`PASS: 3245 assertions`** (`SKIP: symlink traversal check unavailable on this Windows account`).
+  - `build.bat` đóng gói thành công `dist\NgocRongOnline.jar` (`1.550.657` byte).
+- **Kế hoạch & việc còn lại:** [plan P1-05](docs/plans/P1-05-vong-doi-ket-noi-thong-diep.md) ở trạng thái **Chờ kiểm thử tải nhiều client thật**.
+
 ### 16/12/2026 · P1-04 · Quản lý vòng đời luồng, hàng đợi log và hẹn giờ tập trung (`TaskScheduler`) · Chờ kiểm thử server thật
 
 - **Thay đổi:**

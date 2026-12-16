@@ -80,6 +80,9 @@ import java.util.List;
 import java.util.Map;
 import network.Message;
 import network.MySession;
+import network.NetworkMetrics;
+import network.Session;
+import network.SessionManager;
 import npc.MabuEgg;
 import npc.MagicTree;
 import npc.Npc;
@@ -188,6 +191,7 @@ public final class TestSuite {
             testPlayerUpdateSingleOwnerAndNoLeak();
             testChibiUpdateTypesAndIsolation();
             testTaskSchedulerAndLifecycle();
+            testNetworkSessionLifecycleAndOrdering();
             System.out.println("PASS: " + assertions + " assertions");
             System.exit(0);
         } catch (Throwable t) {
@@ -4798,6 +4802,254 @@ public final class TestSuite {
                         Files.deleteIfExists(Path.of("log"));
                     }
                 }
+            }
+        }
+    }
+
+    private static void testNetworkSessionLifecycleAndOrdering() throws Exception {
+        interfaces.IMessageSendCollect rawCodec = new interfaces.IMessageSendCollect() {
+            @Override
+            public Message readMessage(interfaces.ISession session, DataInputStream dis) throws Exception {
+                byte cmd = dis.readByte();
+                int len = dis.readInt();
+                byte[] data = dis.readNBytes(len);
+                if (data.length < len) {
+                    throw new java.io.EOFException("truncated packet");
+                }
+                return new Message(cmd, data);
+            }
+
+            @Override
+            public void doSendMessage(interfaces.ISession session, DataOutputStream dos, Message msg) throws Exception {
+                byte[] data = msg.getData();
+                dos.writeByte(msg.command);
+                dos.writeInt(data.length);
+                dos.write(data);
+                dos.flush();
+            }
+
+            @Override
+            public byte readKey(interfaces.ISession session, byte b) {
+                return b;
+            }
+
+            @Override
+            public byte writeKey(interfaces.ISession session, byte b) {
+                return b;
+            }
+        };
+
+        // 1. Pre-handshake disconnect: only Collector & QueueHandler start, Sender stays NEW; concurrent disconnect cleans up once
+        NetworkMetrics preMetrics = new NetworkMetrics();
+        try (ServerSocket server = new ServerSocket(0);
+             Socket clientSock = new Socket("127.0.0.1", server.getLocalPort());
+             Socket accepted = server.accept()) {
+            Session preSession = new Session(accepted, preMetrics);
+            preSession.setSendCollect(rawCodec);
+            SessionManager.gI().putSession(preSession);
+            check(SessionManager.gI().getSessions().contains(preSession), "Connected session registered in SessionManager");
+
+            preSession.startCollect().startQueueHandler();
+            check(preSession.isCollectorStarted(), "Collector started pre-handshake");
+            check(preSession.isQueueHandlerStarted(), "QueueHandler started pre-handshake");
+            check(!preSession.isSenderStarted(), "Sender NOT started before handshake");
+
+            NetworkMetrics.Snapshot beforeDisc = preMetrics.snapshot();
+            equal(3L, beforeDisc.threadsCreated(), "Created 3 thread objects");
+            equal(1L, beforeDisc.collectorsStarted(), "Started 1 collector");
+            equal(1L, beforeDisc.queueHandlersStarted(), "Started 1 queue handler");
+            equal(0L, beforeDisc.sendersStarted(), "Zero senders started pre-handshake");
+
+            // Concurrent disconnect twice must execute disconnect/dispose cleanly once
+            CountDownLatch startBoth = new CountDownLatch(1);
+            CountDownLatch doneBoth = new CountDownLatch(2);
+            Runnable discTask = () -> {
+                try {
+                    startBoth.await();
+                    preSession.disconnect();
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    doneBoth.countDown();
+                }
+            };
+            new Thread(discTask).start();
+            new Thread(discTask).start();
+            startBoth.countDown();
+            check(doneBoth.await(2, TimeUnit.SECONDS), "Concurrent pre-handshake disconnects finish");
+            check(preSession.awaitWorkersTerminated(2000), "Collector & QueueHandler terminate swiftly after disconnect");
+
+            NetworkMetrics.Snapshot afterDisc = preMetrics.snapshot();
+            equal(1L, afterDisc.disconnectsExecuted(), "disconnect() executed strictly once");
+            equal(1L, afterDisc.disposesExecuted(), "dispose() executed strictly once");
+            check(!SessionManager.gI().getSessions().contains(preSession), "Session removed cleanly from SessionManager");
+        }
+
+        // 2. Post-handshake FIFO inbound + outbound ordering + fast reconnect
+        NetworkMetrics fifoMetrics = new NetworkMetrics();
+        try (ServerSocket server = new ServerSocket(0);
+             Socket clientSock = new Socket("127.0.0.1", server.getLocalPort());
+             Socket accepted = server.accept()) {
+            Session session = new Session(accepted, fifoMetrics);
+            List<Integer> inboundSeq = java.util.Collections.synchronizedList(new ArrayList<>());
+            CountDownLatch inbound50 = new CountDownLatch(50);
+
+            session.setSendCollect(rawCodec);
+            session.setKeyHandler(new interfaces.IKeySessionHandler() {
+                @Override
+                public void sendKey(interfaces.ISession s) {
+                    s.setSentKey(true);
+                    ((Session) s).startSend();
+                }
+
+                @Override
+                public void setKey(interfaces.ISession s, Message message) {
+                }
+            });
+            session.setMessageHandler((s, msg) -> {
+                try {
+                    int seq = msg.reader().readInt();
+                    inboundSeq.add(seq);
+                    inbound50.countDown();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            SessionManager.gI().putSession(session);
+            session.startCollect().startQueueHandler();
+
+            // Send GET_SESSION_ID handshake from client
+            DataOutputStream clientOut = new DataOutputStream(clientSock.getOutputStream());
+            clientOut.writeByte(consts.Cmd_message.GET_SESSION_ID);
+            clientOut.writeInt(0);
+            clientOut.flush();
+
+            long hsDeadline = System.currentTimeMillis() + 2000L;
+            while (!session.isSenderStarted() && System.currentTimeMillis() < hsDeadline) {
+                Thread.sleep(10L);
+            }
+            check(session.isSenderStarted(), "Sender started after GET_SESSION_ID handshake");
+            equal(1L, fifoMetrics.snapshot().handshakesCompleted(), "Handshake metric recorded");
+
+            // Stream 50 inbound packets (cmd 1) and verify exact FIFO processing order
+            for (int i = 0; i < 50; i++) {
+                clientOut.writeByte(1);
+                clientOut.writeInt(4);
+                clientOut.writeInt(i);
+            }
+            clientOut.flush();
+            check(inbound50.await(3, TimeUnit.SECONDS), "All 50 inbound FIFO packets processed");
+            equal(50L, inboundSeq.size(), "Inbound list holds all 50 sequence numbers");
+            for (int i = 0; i < 50; i++) {
+                equal((long) i, inboundSeq.get(i).longValue(), "Inbound order preserved at index " + i);
+            }
+
+            // Enqueue 50 outbound packets via session.sendMessage and read from client socket in exact FIFO order
+            for (int i = 0; i < 50; i++) {
+                Message outMsg = new Message((byte) 2);
+                outMsg.writer().writeInt(i);
+                session.sendMessage(outMsg);
+            }
+            DataInputStream clientIn = new DataInputStream(clientSock.getInputStream());
+            for (int i = 0; i < 50; i++) {
+                byte cmd = clientIn.readByte();
+                int len = clientIn.readInt();
+                byte[] payload = clientIn.readNBytes(len);
+                equal(2L, cmd, "Outbound command matches at index " + i);
+                int received = new DataInputStream(new ByteArrayInputStream(payload)).readInt();
+                equal((long) i, received, "Outbound FIFO order preserved at index " + i);
+            }
+
+            NetworkMetrics.Snapshot fifoSnap = fifoMetrics.snapshot();
+            equal(50L, fifoSnap.inboundProcessed(), "Recorded 50 inbound processed messages");
+            equal(50L, fifoSnap.outboundSent(), "Recorded 50 outbound sent messages");
+            check(fifoSnap.maxInboundQueueDepth() >= 1L, "Recorded max inbound queue depth");
+            check(fifoSnap.maxOutboundQueueDepth() >= 1L, "Recorded max outbound queue depth");
+
+            long closeStart = System.currentTimeMillis();
+            session.disconnect();
+            check(session.awaitWorkersTerminated(1000), "Workers shut down immediately without 33ms/5s polling hang");
+            check(System.currentTimeMillis() - closeStart < 1000L, "Disconnect + wake completes under 1s");
+            equal(0L, fifoMetrics.snapshot().inboundQueueDepth(), "Inbound queue depth zero after close");
+            equal(0L, fifoMetrics.snapshot().outboundQueueDepth(), "Outbound queue depth zero after close");
+        }
+
+        // 3. Slow-reading client: bounded outbound queue enforces cap, drops overflow cleanly, and disconnects slow client
+        NetworkMetrics slowMetrics = new NetworkMetrics();
+        try (ServerSocket server = new ServerSocket(0);
+             Socket clientSock = new Socket("127.0.0.1", server.getLocalPort());
+             Socket accepted = server.accept()) {
+            Session slowSession = new Session(accepted, slowMetrics);
+            CountDownLatch writerEntered = new CountDownLatch(1);
+            CountDownLatch releaseWriter = new CountDownLatch(1);
+            slowSession.configureOutboundQueue(6, 3);
+            slowSession.setSendCollect(new interfaces.IMessageSendCollect() {
+                @Override
+                public Message readMessage(interfaces.ISession session, DataInputStream dis) throws Exception {
+                    return rawCodec.readMessage(session, dis);
+                }
+
+                @Override
+                public void doSendMessage(interfaces.ISession session, DataOutputStream dos, Message msg) throws Exception {
+                    writerEntered.countDown();
+                    releaseWriter.await(2, TimeUnit.SECONDS);
+                }
+
+                @Override
+                public byte readKey(interfaces.ISession session, byte b) {
+                    return b;
+                }
+
+                @Override
+                public byte writeKey(interfaces.ISession session, byte b) {
+                    return b;
+                }
+            });
+            SessionManager.gI().putSession(slowSession);
+            slowSession.startSend();
+
+            Message first = new Message((byte) 10);
+            first.writer().writeInt(1);
+            slowSession.sendMessage(first);
+            check(writerEntered.await(2, TimeUnit.SECONDS), "Slow-writer worker started draining first outbound packet");
+
+            int maxObservedQueue = 0;
+            for (int i = 0; i < 20; i++) {
+                Message spam = new Message((byte) 10);
+                spam.writer().writeInt(i + 2);
+                slowSession.sendMessage(spam);
+                maxObservedQueue = Math.max(maxObservedQueue, slowSession.getOutboundQueueSize());
+            }
+            check(maxObservedQueue <= 6, "Outbound queue strictly bounded at capacity=6: max=" + maxObservedQueue);
+            check(!slowSession.isConnected(), "Slow reader disconnected once consecutive overflow threshold exceeded");
+            equal(1L, slowMetrics.snapshot().slowClientDisconnects(), "Slow-client disconnect metric incremented");
+            check(slowMetrics.snapshot().outboundDropped() >= 3L, "Overflow outbound packets dropped & cleaned");
+            releaseWriter.countDown();
+            check(slowSession.awaitWorkersTerminated(2000), "Slow session threads exit cleanly");
+            check(!SessionManager.gI().getSessions().contains(slowSession), "Slow session removed from SessionManager");
+        }
+
+        // 4. SessionManager thread-safety, reject disconnected Put, and findByID out of monotonic order
+        SessionManager isolatedMgr = new SessionManager();
+        try (ServerSocket server = new ServerSocket(0);
+             Socket c1 = new Socket("127.0.0.1", server.getLocalPort());
+             Socket a1 = server.accept();
+             Socket c2 = new Socket("127.0.0.1", server.getLocalPort());
+             Socket a2 = server.accept()) {
+            Session s1 = new Session(a1, new NetworkMetrics());
+            Session s2 = new Session("127.0.0.1", server.getLocalPort(), new NetworkMetrics()); // id = 31072002 (higher)
+            try (Socket ignored = server.accept()) {
+                check(isolatedMgr.putSession(s2), "Session with higher ID 31072002 accepted");
+                check(isolatedMgr.putSession(s1), "Session with lower ID accepted after higher ID");
+                check(isolatedMgr.findByID(s1.getID()) == s1, "findByID succeeds even when IDs are not monotonically ordered");
+                check(isolatedMgr.findByID(s2.getID()) == s2, "findByID finds higher ID");
+
+                s1.disconnect();
+                check(!isolatedMgr.putSession(s1), "Disconnected session rejected by SessionManager.putSession (no orphans)");
+                s2.disconnect();
+                isolatedMgr.removeSession(s1);
+                isolatedMgr.removeSession(s2);
+                equal(0L, isolatedMgr.getNumSession(), "Isolated SessionManager clean after closing all sessions");
             }
         }
     }

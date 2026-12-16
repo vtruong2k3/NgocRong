@@ -121,8 +121,12 @@ public class Network implements INetwork, Runnable {
                         ServerSocketChannel server = (ServerSocketChannel) key.channel();
                         Socket socket = server.accept().socket();
                         final ISession session = SessionFactory.gI().cloneSession(this.sessionClone, socket);
-                        this.acceptHandler.sessionInit(session);
-                        SessionManager.gI().putSession(session);
+                        if (session != null) {
+                            this.acceptHandler.sessionInit(session);
+                            if (session.isConnected()) {
+                                SessionManager.gI().putSession(session);
+                            }
+                        }
                     }
                 }
                 selector.selectedKeys().clear();

@@ -195,15 +195,11 @@ public final class TaskScheduler {
         });
         try {
             ScheduledFuture<?> future = scheduler.schedule(() -> {
-                try {
-                    if (next.cancelled.get() || keyedTasks.get(key) != next) {
-                        return;
-                    }
-                    runGuarded(task);
-                    completedOneShotTasks.incrementAndGet();
-                } finally {
-                    keyedTasks.remove(key, next);
+                if (next.cancelled.get() || !keyedTasks.remove(key, next)) {
+                    return;
                 }
+                runGuarded(task);
+                completedOneShotTasks.incrementAndGet();
             }, Math.max(0L, delayMs), TimeUnit.MILLISECONDS);
             next.attach(future);
             if (shuttingDown) {

@@ -236,11 +236,13 @@ public class Client implements Runnable {
     }
 
     private void update() {
-        for (int i = SessionManager.gI().getSessions().size() - 1; i >= 0; i--) {
-            ISession s = SessionManager.gI().getSessions().get(i);
-            MySession session = (MySession) s;
-            if (session == null) {
-                SessionManager.gI().getSessions().remove(i);
+        List<ISession> snapshot = SessionManager.gI().getSessionsSnapshot();
+        for (int i = snapshot.size() - 1; i >= 0; i--) {
+            ISession s = snapshot.get(i);
+            if (!(s instanceof MySession session)) {
+                if (s == null) {
+                    SessionManager.gI().removeSession(null);
+                }
                 continue;
             }
             if (session.timeWait > 0) {

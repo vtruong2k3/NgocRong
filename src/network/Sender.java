@@ -3,9 +3,7 @@ package network;
 import java.net.Socket;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.util.concurrent.BlockingDeque;
-import java.util.concurrent.LinkedBlockingDeque;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import lombok.NonNull;
 import interfaces.IMessageSendCollect;
@@ -13,17 +11,35 @@ import interfaces.ISession;
 
 public final class Sender implements Runnable {
 
-    private ISession session;
-    private BlockingDeque<Message> messages;
-    private DataOutputStream dos;
-    private IMessageSendCollect sendCollect;
+    public static final int DEFAULT_CAPACITY = 2048;
+    public static final int DEFAULT_SLOW_DROP_THRESHOLD = 32;
+
+    private volatile ISession session;
+    private volatile BoundedPacketQueue queue;
+    private final NetworkMetrics metrics;
+    private volatile int slowDropThreshold;
+    private volatile DataOutputStream dos;
+    private volatile IMessageSendCollect sendCollect;
+    private final AtomicBoolean closed = new AtomicBoolean(false);
 
     public Sender(@NonNull ISession session, @NonNull Socket socket) {
-        try {
-            this.session = session;
-            this.messages = new LinkedBlockingDeque<>();
-            this.setSocket(socket);
-        } catch (Exception ignored) {
+        this(session, socket, DEFAULT_CAPACITY, DEFAULT_SLOW_DROP_THRESHOLD, NetworkMetrics.DEFAULT);
+    }
+
+    public Sender(@NonNull ISession session, @NonNull Socket socket, int capacity, int slowDropThreshold, NetworkMetrics metrics) {
+        this.session = session;
+        this.metrics = metrics != null ? metrics : NetworkMetrics.DEFAULT;
+        this.slowDropThreshold = Math.max(0, slowDropThreshold);
+        this.queue = new BoundedPacketQueue(capacity, false, this.metrics);
+        this.setSocket(socket);
+    }
+
+    public void configureQueue(int capacity, int slowDropThreshold) {
+        BoundedPacketQueue oldQueue = this.queue;
+        this.slowDropThreshold = Math.max(0, slowDropThreshold);
+        this.queue = new BoundedPacketQueue(capacity, false, this.metrics);
+        if (oldQueue != null) {
+            oldQueue.close();
         }
     }
 
@@ -38,31 +54,62 @@ public final class Sender implements Runnable {
     @Override
     public void run() {
         try {
-            while (session.isConnected()) {
-                while (!messages.isEmpty()) {
-                    Message message = messages.poll(5, TimeUnit.SECONDS);
-                    if (message != null) {
-                        doSendMessage(message);
-                        message.cleanup();
-                    }
+            while (!closed.get()) {
+                ISession currentSession = this.session;
+                BoundedPacketQueue activeQueue = this.queue;
+                if (currentSession == null || activeQueue == null || activeQueue.isClosed() || !currentSession.isConnected()) {
+                    break;
                 }
-                TimeUnit.MILLISECONDS.sleep(33); //~30FPS
+                Message message = activeQueue.takeNext();
+                if (message == null) {
+                    break;
+                }
+                try {
+                    doSendMessage(message);
+                } finally {
+                    message.cleanup();
+                }
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } catch (Exception ignored) {
+        } finally {
+            metrics.recordSenderStopped();
         }
     }
 
     public synchronized void doSendMessage(Message message) throws Exception {
-        this.sendCollect.doSendMessage(this.session, this.dos, message);
+        ISession currentSession = this.session;
+        IMessageSendCollect senderImpl = this.sendCollect;
+        DataOutputStream out = this.dos;
+        if (closed.get() || message == null || currentSession == null || !currentSession.isConnected()
+                || senderImpl == null || out == null) {
+            return;
+        }
+        senderImpl.doSendMessage(currentSession, out, message);
     }
 
-    public void sendMessage(Message msg) {
-        try {
-            if (session.isConnected()) {
-                messages.add(msg);
-            }
-        } catch (Exception ignored) {
+    public boolean sendMessage(Message msg) {
+        if (msg == null) {
+            return false;
         }
+        ISession currentSession = this.session;
+        BoundedPacketQueue activeQueue = this.queue;
+        if (closed.get() || currentSession == null || activeQueue == null || !currentSession.isConnected()) {
+            msg.cleanup();
+            return false;
+        }
+        boolean enqueued = activeQueue.enqueue(msg);
+        if (!enqueued && slowDropThreshold > 0 && activeQueue.consecutiveDrops() >= slowDropThreshold) {
+            metrics.recordSlowClientDisconnect();
+            currentSession.disconnect();
+        }
+        return enqueued;
+    }
+
+    public int getQueueSize() {
+        BoundedPacketQueue activeQueue = this.queue;
+        return activeQueue != null ? activeQueue.size() : 0;
     }
 
     public void setSend(IMessageSendCollect sendCollect) {
@@ -70,18 +117,24 @@ public final class Sender implements Runnable {
     }
 
     public void close() {
-        this.messages.clear();
-        if (this.dos != null) {
-            try {
-                this.dos.close();
-            } catch (IOException ignored) {
+        if (closed.compareAndSet(false, true)) {
+            BoundedPacketQueue activeQueue = this.queue;
+            if (activeQueue != null) {
+                activeQueue.close();
+            }
+            DataOutputStream out = this.dos;
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (IOException ignored) {
+                }
             }
         }
     }
 
     public void dispose() {
+        close();
         this.session = null;
-        this.messages = null;
         this.sendCollect = null;
         this.dos = null;
     }
