@@ -3,112 +3,88 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$sourceRoot = Join-Path $repoRoot 'docs/assets/de-tu-lan-sam/parts-source'
+$sourceRoot = Join-Path $repoRoot 'docs/assets/de-tu-lan-sam'
 $targetRoot = Join-Path $repoRoot 'data/icon/x4'
 
+$headFirstId = 16093
+$bodyFirstId = 16095
+$legsFirstId = 16111
+
 $atlases = @(
-    @{ Name = 'head'; File = 'head-frames.png'; FirstIconId = 16031; Columns = 2; Rows = 1; FrameCount = 2; Width = 112; Height = 132 },
-    @{ Name = 'body'; File = 'body-frames.png'; FirstIconId = 16033; Columns = 4; Rows = 4; FrameCount = 16; Width = 112; Height = 112 },
-    @{ Name = 'legs'; File = 'legs-frames.png'; FirstIconId = 16049; Columns = 4; Rows = 4; FrameCount = 13; Width = 144; Height = 88 }
+    @{ File = 'parts-source/head-frames.png'; FirstIconId = $headFirstId; Columns = 2; Rows = 1; Count = 2; Width = 815; Height = 965 },
+    @{ File = 'loi-giap/body-frames.png'; FirstIconId = $bodyFirstId; Columns = 4; Rows = 4; Count = 16; Width = 104; Height = 88 },
+    @{ File = 'loi-giap/legs-frames.png'; FirstIconId = $legsFirstId; Columns = 4; Rows = 4; Count = 13; Width = 120; Height = 72 }
 )
+
+function New-LanSamHead {
+    param([System.Drawing.Bitmap]$Source, [System.Drawing.Rectangle]$Rect, [int]$Index)
+
+    # Preserve the original two-pass GDI+ alpha conversion of the painted head.
+    $cell = New-Object System.Drawing.Bitmap($Rect.Width, $Rect.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $crop = [System.Drawing.Graphics]::FromImage($cell)
+    try {
+        $crop.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+        $crop.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+        $crop.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+        $crop.DrawImage($Source, [System.Drawing.Rectangle]::new(0, 0, $cell.Width, $cell.Height),
+            $Rect, [System.Drawing.GraphicsUnit]::Pixel)
+    } finally {
+        $crop.Dispose()
+    }
+
+    # Keep the original jaw. The source has only alpha-1 noise below it.
+    $head = New-Object System.Drawing.Bitmap(96, 112, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $graphics = [System.Drawing.Graphics]::FromImage($head)
+    try {
+        $graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+        $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+        $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+        $graphics.SetClip([System.Drawing.Rectangle]::new(0, 0, 96, (106 + 2 * $Index)))
+        $graphics.DrawImage($cell, [System.Drawing.Rectangle]::new(0, 5, 95, 112),
+            [System.Drawing.Rectangle]::new(0, 0, $cell.Width, $cell.Height), [System.Drawing.GraphicsUnit]::Pixel)
+    } finally {
+        $graphics.Dispose()
+        $cell.Dispose()
+    }
+    return $head
+}
 
 foreach ($atlas in $atlases) {
     $sourcePath = Join-Path $sourceRoot $atlas.File
-    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
-        throw "Missing $($atlas.Name) frame atlas: $sourcePath"
-    }
-
-    $sourceImage = [System.Drawing.Bitmap]::FromFile($sourcePath)
+    $source = [System.Drawing.Bitmap]::FromFile($sourcePath)
     try {
-        if ($sourceImage.Width -lt $atlas.Columns -or $sourceImage.Height -lt $atlas.Rows) {
-            throw "Invalid $($atlas.Name) atlas dimensions: $($sourceImage.Width)x$($sourceImage.Height)"
+        if ($source.Width -ne $atlas.Columns * $atlas.Width -or $source.Height -ne $atlas.Rows * $atlas.Height) {
+            throw "Invalid atlas dimensions for $sourcePath ($($source.Width)x$($source.Height))"
         }
-
-        for ($frame = 0; $frame -lt $atlas.FrameCount; $frame++) {
-            $column = $frame % $atlas.Columns
-            $row = [int][Math]::Floor($frame / $atlas.Columns)
-            $left = [int][Math]::Floor($column * $sourceImage.Width / $atlas.Columns)
-            $right = [int][Math]::Floor(($column + 1) * $sourceImage.Width / $atlas.Columns)
-            $top = [int][Math]::Floor($row * $sourceImage.Height / $atlas.Rows)
-            $bottom = [int][Math]::Floor(($row + 1) * $sourceImage.Height / $atlas.Rows)
-            $cellWidth = $right - $left
-            $cellHeight = $bottom - $top
-            if ($cellWidth -le 0 -or $cellHeight -le 0) {
-                throw "Invalid cell $frame in $($atlas.Name) atlas"
+        for ($frame = 0; $frame -lt $atlas.Count; $frame++) {
+            $left = ($frame % $atlas.Columns) * $atlas.Width
+            $top = [int][Math]::Floor($frame / $atlas.Columns) * $atlas.Height
+            $rect = [System.Drawing.Rectangle]::new($left, $top, $atlas.Width, $atlas.Height)
+            $frameImage = if ($atlas.FirstIconId -eq $headFirstId) {
+                New-LanSamHead -Source $source -Rect $rect -Index $frame
+            } else {
+                # Armor and boots are already drawn at x4: crop without resampling or recoloring.
+                $source.Clone($rect, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
             }
-
-            $cell = New-Object System.Drawing.Bitmap(
-                $cellWidth,
-                $cellHeight,
-                [System.Drawing.Imaging.PixelFormat]::Format32bppArgb
-            )
-            $cellGraphics = [System.Drawing.Graphics]::FromImage($cell)
             try {
-                $cellGraphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
-                $cellGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
-                $cellGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-                $cellGraphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
-                $cellDestination = New-Object System.Drawing.Rectangle(0, 0, $cellWidth, $cellHeight)
-                $cellSource = New-Object System.Drawing.Rectangle($left, $top, $cellWidth, $cellHeight)
-                $cellGraphics.DrawImage(
-                    $sourceImage,
-                    $cellDestination,
-                    $cellSource,
-                    [System.Drawing.GraphicsUnit]::Pixel
-                )
-
-                $frameImage = New-Object System.Drawing.Bitmap(
-                    [int]$atlas.Width,
-                    [int]$atlas.Height,
-                    [System.Drawing.Imaging.PixelFormat]::Format32bppArgb
-                )
-                $frameGraphics = [System.Drawing.Graphics]::FromImage($frameImage)
-                try {
-                    $frameGraphics.Clear([System.Drawing.Color]::Transparent)
-                    $frameGraphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
-                    $frameGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
-                    $frameGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-                    $frameGraphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
-
-                    $scaleX = $atlas.Width / [double]$cell.Width
-                    $scaleY = $atlas.Height / [double]$cell.Height
-                    $scale = [Math]::Min($scaleX, $scaleY)
-                    $drawWidth = [int][Math]::Max(1, [Math]::Round($cell.Width * $scale))
-                    $drawHeight = [int][Math]::Max(1, [Math]::Round($cell.Height * $scale))
-                    $drawLeft = [int][Math]::Floor(($atlas.Width - $drawWidth) / 2)
-                    $drawTop = [int][Math]::Floor(($atlas.Height - $drawHeight) / 2)
-                    $destination = New-Object System.Drawing.Rectangle($drawLeft, $drawTop, $drawWidth, $drawHeight)
-                    $frameSource = New-Object System.Drawing.Rectangle(0, 0, $cell.Width, $cell.Height)
-                    $frameGraphics.DrawImage(
-                        $cell,
-                        $destination,
-                        $frameSource,
-                        [System.Drawing.GraphicsUnit]::Pixel
-                    )
-
-                    $iconId = $atlas.FirstIconId + $frame
-                    $targetPath = Join-Path $targetRoot ($iconId.ToString() + '.png')
-                    $tempPath = Join-Path $targetRoot ($iconId.ToString() + '.tmp.png')
-                    $frameImage.Save($tempPath, [System.Drawing.Imaging.ImageFormat]::Png)
-                    Move-Item -LiteralPath $tempPath -Destination $targetPath -Force
-                } finally {
-                    $frameGraphics.Dispose()
-                    $frameImage.Dispose()
-                }
+                $iconId = $atlas.FirstIconId + $frame
+                $targetPath = Join-Path $targetRoot "$iconId.png"
+                $tempPath = Join-Path $targetRoot "$iconId.tmp.png"
+                $frameImage.Save($tempPath, [System.Drawing.Imaging.ImageFormat]::Png)
+                Move-Item -LiteralPath $tempPath -Destination $targetPath -Force
             } finally {
-                $cellGraphics.Dispose()
-                $cell.Dispose()
+                $frameImage.Dispose()
             }
         }
     } finally {
-        $sourceImage.Dispose()
+        $source.Dispose()
     }
 }
 
 $reviewGroups = @(
-    @{ Label = 'HEAD FRAMES'; FirstIconId = 16031; Count = 2; Rows = 1 },
-    @{ Label = 'BODY FRAMES'; FirstIconId = 16033; Count = 16; Rows = 4 },
-    @{ Label = 'LEG FRAMES'; FirstIconId = 16049; Count = 13; Rows = 4 }
+    @{ Label = 'HEAD FRAMES'; FirstIconId = $headFirstId; Count = 2; Rows = 1 },
+    @{ Label = 'BODY FRAMES'; FirstIconId = $bodyFirstId; Count = 16; Rows = 4 },
+    @{ Label = 'LEG FRAMES'; FirstIconId = $legsFirstId; Count = 13; Rows = 4 }
 )
 $reviewCellWidth = 200
 $reviewCellHeight = 180
@@ -164,7 +140,7 @@ try {
         $font.Dispose()
     }
 
-    $reviewPath = Join-Path (Join-Path $repoRoot 'docs/assets/de-tu-lan-sam') 'lan-sam-x4-frames-review.png'
+    $reviewPath = Join-Path $sourceRoot 'lan-sam-x4-frames-review.png'
     $reviewImage.Save($reviewPath, [System.Drawing.Imaging.ImageFormat]::Png)
 } finally {
     $reviewGraphics.Dispose()

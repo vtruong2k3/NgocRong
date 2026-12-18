@@ -4,6 +4,35 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 18/12/2026 · DETU-01 · Lôi Giáp không cổ, sửa khe dưới cằm · Chờ kiểm thử V231
+
+- Bỏ dải da trên cả hai ảnh đầu. Chỉnh 16 thân giáp theo đường hàm và dùng 13 khung chân mới. [Hai nhịp đứng](docs/assets/de-tu-lan-sam/loi-giap/dung.png) và [các tư thế](docs/assets/de-tu-lan-sam/loi-giap/tu-the.png) chỉ dùng bộ mới, không chèn áo cũ ở ô đầu.
+- Chạy lại script hai lần cho kết quả giống nhau. Đạt 68 tổ hợp tư thế và zoom, bắt lại lỗi khi thử thay đầu hoặc thân cũ. Bộ test đạt `PASS: 4010 assertions` (bỏ qua symlink trên Windows); `build.bat` trong bản sao đạt Java 17.
+- Giữ ID 16093–16123 và bảng ghép v15. Chưa khởi động lại máy chủ hoặc thử trên V231. Xem [hướng dẫn làm mới ảnh](docs/assets/de-tu-lan-sam/loi-giap/README.md) và [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 17/12/2026 · DETU-01 · Đối chiếu ảnh đứng v15 và đề xuất sửa cổ áo · Chờ kiểm thử
+
+- Ảnh quay trái khớp ba mảnh đứng v15. Hai nhịp đứng mô phỏng x2 lộ 12 và 26 pixel cổ. Thử hạ cả hai khung đầu một đơn vị làm áo chạm vùng mặt ở 15/17 tư thế x4, nên ưu tiên sửa viền áo và bóng dưới cằm.
+- [Ảnh gốc và mẫu vẽ thử](docs/assets/de-tu-lan-sam/lan-sam-v15-goi-y-co-ao.png) chỉ khác 85 pixel ở vùng cổ. Chưa đổi game, không chạy test Java, build hay client. Còn duyệt mẫu và kiểm tra chuyển động theo [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 17/12/2026 · DETU-01 · Thu gọn tỉ lệ đệ tử ngang chuẩn Rose 553 và bỏ cổ dài (v15) · Chờ kiểm thử
+
+- Ảnh chụp V231 so sánh trực tiếp đệ tử Lân Sấm `v14` với nhân vật màu hồng (`553/551/552`, `5173=88×96`, `5143=84×56`, `5159=72×56`) cho thấy `v14` to cao hơn tới `16 px` ở `x2` (`104 px` vs `88 px`) và lộ cổ dài trên cổ áo.
+- Cập nhật `prepare_lan_sam_icons.ps1` thu gọn trực tiếp một bước NearestNeighbor bộ 31 icon sang dải ID mới `16093–16123` về đúng tỉ lệ NRO: đầu `16093–16094` (`96×112`, chỉ giữ tab cổ ngắn lồng sau áo, không lộ cổ dài), thân `16095–16110` (`104×88`, giữ vai vạm vỡ ôm gọn hai bên hàm và mở V-collar rõ mặt, riêng `b3` mở thoáng bên phải), chân `16111–16123` (`120×72`, tỉ lệ `0.84×0.90` và cân `dx=+4` đạt cân tâm bóng ở cả `x1–x4`). Đồng thời cập nhật `nro.sql`, `sql/detu_vip_lan_sam_parts*.sql`, nâng `DataGame.vsData` lên `15` và siết trần chiều cao đứng `<= 46*zoom` trong `DisciplePoseTest`.
+- Kiểm tra DB `nroblackgoku` (áp lặp `v14 -> v15`, rollback, reapply 2 lần) cùng bảng tạm (cài trống, `v12 -> v15 -> rollback`, giữ hàng tùy chỉnh), gói `-87` từ `dist/NgocRongOnline.jar` (`vsData=15`, `72.534` byte SHA-256 `04F5BC83...`), `.\build.bat`, `git diff --check` và `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` (`PASS: 4010 assertions`; symlink check bỏ qua trên Windows, log persistence là ca mô phỏng). Xem [ảnh đối chiếu v14–v15](docs/assets/de-tu-lan-sam/lan-sam-v14-v15.png) và [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 17/12/2026 · DETU-01 · Sửa cổ áo V231 che cằm đệ tử Vô Cực Hắc Thần (v14) · Chờ kiểm thử
+
+- Ảnh chụp V231 khi bật `v13` cho thấy client vẽ theo thứ tự `legs -> head -> body` (`body` đè lên `head`), khiến phần vòm cổ áo cao ở `16033–16048` đè che mất cằm, miệng và phần vệt sét vàng của đầu `16031–16032` (không có cổ và đang đặt thấp `-17/-18`).
+- Cập nhật `prepare_lan_sam_icons.ps1` dựng dải icon hoàn toàn mới `16062–16092` để vượt qua cache `2Small16031..16056` của V231: thêm vùng cổ đổ bóng dưới cằm cho 2 frame đầu (`16062–16063`), mở cổ áo chữ V gọn trên 16 frame thân (`16064–16079`, tách rõ vùng vạt phải `x >= 60` cho `16072` và giữ nguyên hào quang/khiên `16077–16078`), giữ nguyên 13 frame chân (`16080–16092`); nâng vị trí đầu ngang chuẩn `Rose` (`-21/-22`), chỉnh nhẹ `b8/b13/b14` trong `nro.sql` và migration `sql/detu_vip_lan_sam_parts*.sql`, đồng thời nâng `DataGame.vsData` lên `14`.
+- Bộ test `powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1` đạt `PASS: 4010 assertions` (symlink check bỏ qua trên Windows; lỗi JDBC/persistence trong log là ca mô phỏng), kèm `DisciplePoseTest` siết `0` pixel che mặt ở cả `17 × 4 = 68` tổ hợp zoom `1–4` và test hồi quy bắt lỗi `v13`. `.\build.bat` đóng gói `dist/NgocRongOnline.jar` Java 17 thành công; DB `nroblackgoku` và bảng tạm kiểm thử đã xác minh cài lặp, rollback, reapply, giữ hàng tùy chỉnh và gói `-87` từ JAR (`vsData=14`, `part` `72.534` byte SHA-256 `4AE142A2...`). Xem [ảnh đối chiếu v13–v14](docs/assets/de-tu-lan-sam/lan-sam-v13-v14.png) và [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 16/12/2026 · DETU-01 · Căn khớp đệ tử theo tư thế đứng V231 · Chờ kiểm thử
+
+- Cache x2 trùng dữ liệu v12 nhưng hình vẫn hở cổ và lệch chân. Bản v13 đổi ô đứng sang thân 16037 và chân 16049, căn từng khung theo vùng ảnh nhìn thấy và tăng phiên bản dữ liệu để client tải bảng ghép mới.
+- DB `nroblackgoku` đã cập nhật ba dòng và đối chiếu sau khi kết nối lại. Thử cài mới, nâng cấp, lặp, quay lui và giữ tùy chỉnh trên bảng tạm. Đã kiểm tra gói -87 từ JAR và 16 ảnh x2 trong cache.
+- Bộ test đạt `PASS: 4010 assertions` cùng 68 phép ghép tư thế theo mức zoom trong `DisciplePoseTest`. Bỏ qua symlink do quyền Windows. Build Java 17 và `git diff --check` đạt. Còn kiểm tra đứng, chạy và đánh sau khi khởi động lại server và game. Xem [ảnh mô phỏng](docs/assets/de-tu-lan-sam/lan-sam-v12-v13.png) và [hướng dẫn v13](docs/plans/DETU-01-de-tu-vip.md#vận-hành-bản-v13).
+
 ### 16/12/2026 · DETU-01 · Căn lại pivot đệ tử theo ảnh client · Chờ xác nhận client
 
 - Ảnh sau bản v11 xác nhận icon mới đã nạp nhưng đầu/thân/chân vẫn nhìn lệch. Nguyên nhân là lần trước tăng kích thước PNG nhưng giữ nguyên offsets của Rose.
