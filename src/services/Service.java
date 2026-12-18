@@ -1264,15 +1264,17 @@ public class Service {
     }
 
     public void showInfoPet(Player pl) {
-        if (pl != null && pl.pet != null) {
+        Pet pet = pl == null ? null : pl.pet;
+        if (pet != null && pet.nPoint != null) {
             Message msg;
             try {
+                long power = pet.nPoint.power;
                 msg = new Message(-107);
                 msg.writer().writeByte(2);
-                msg.writer().writeShort(pl.pet.getAvatar());
-                msg.writer().writeByte(pl.pet.inventory.itemsBody.size());
+                msg.writer().writeShort(pet.getAvatar());
+                msg.writer().writeByte(pet.inventory.itemsBody.size());
 
-                for (Item item : pl.pet.inventory.itemsBody) {
+                for (Item item : pet.inventory.itemsBody) {
                     if (!item.isNotNullItem()) {
                         msg.writer().writeShort(-1);
                     } else {
@@ -1290,45 +1292,30 @@ public class Service {
                     }
                 }
 
-                msg.writer().writeInt(pl.pet.nPoint.hp); //hp
-                msg.writer().writeInt(pl.pet.nPoint.hpMax); //hpfull
-                msg.writer().writeInt(pl.pet.nPoint.mp); //mp
-                msg.writer().writeInt(pl.pet.nPoint.mpMax); //mpfull
-                msg.writer().writeInt(pl.pet.nPoint.dame); //damefull
-                msg.writer().writeUTF(pl.pet.name); //name
-                msg.writer().writeUTF(getCurrStrLevel(pl.pet)); //curr level
-                msg.writer().writeLong(pl.pet.nPoint.power); //power
-                msg.writer().writeLong(pl.pet.nPoint.tiemNang); //tiềm năng
-                msg.writer().writeByte(pl.pet.getStatus()); //status
-                msg.writer().writeShort(pl.pet.nPoint.stamina); //stamina
-                msg.writer().writeShort(pl.pet.nPoint.maxStamina); //stamina full
-                msg.writer().writeByte(pl.pet.nPoint.crit); //crit
-                msg.writer().writeShort(pl.pet.nPoint.def); //def
-                int sizeSkill = pl.pet.playerSkill.skills.size();
-                msg.writer().writeByte(4); //count pet skill
-                for (int i = 0; i < sizeSkill; i++) {
-                    if (pl.pet.playerSkill.skills.get(i).skillId != -1) {
-                        msg.writer().writeShort(pl.pet.playerSkill.skills.get(i).skillId);
-                    } else {
-                        switch (i) {
-                            case 1:
-                                msg.writer().writeShort(-1);
-                                msg.writer().writeUTF("Cần đạt sức mạnh 150tr để mở");
-                                break;
-                            case 2:
-                                msg.writer().writeShort(-1);
-                                msg.writer().writeUTF("Cần đạt sức mạnh 1tỷ5 để mở");
-                                break;
-                            case 3:
-                                msg.writer().writeShort(-1);
-                                msg.writer().writeUTF("Cần đạt sức mạnh 20tỷ để mở");
-                                break;
-                            default:
-                                msg.writer().writeShort(-1);
-                                msg.writer().writeUTF("Cần đạt sức mạnh 60tỷ để mở");
-                                break;
-                        }
-
+                msg.writer().writeInt(pet.nPoint.hp); //hp
+                msg.writer().writeInt(pet.nPoint.hpMax); //hpfull
+                msg.writer().writeInt(pet.nPoint.mp); //mp
+                msg.writer().writeInt(pet.nPoint.mpMax); //mpfull
+                msg.writer().writeInt(pet.nPoint.dame); //damefull
+                msg.writer().writeUTF(pet.name); //name
+                msg.writer().writeUTF(getCurrStrLevel(pet)); //curr level
+                msg.writer().writeLong(power); //power
+                msg.writer().writeLong(pet.nPoint.tiemNang); //tiềm năng
+                msg.writer().writeByte(pet.getStatus()); //status
+                msg.writer().writeShort(pet.nPoint.stamina); //stamina
+                msg.writer().writeShort(pet.nPoint.maxStamina); //stamina full
+                msg.writer().writeByte(pet.nPoint.crit); //crit
+                msg.writer().writeShort(pet.nPoint.def); //def
+                // V231 dùng cùng số ô để đọc gói và vẽ danh sách; không gửi các ô dự phòng.
+                List<Skill> skills = pet.playerSkill.skills;
+                int visibleSlots = pet.typePet == Pet.TYPE_VIP ? 5 : 4;
+                msg.writer().writeByte(visibleSlots);
+                for (int i = 0; i < visibleSlots; i++) {
+                    Skill skill = i < skills.size() ? skills.get(i) : null;
+                    int id = skill != null && pet.meetsSkillPower(i, power) ? skill.skillId : -1;
+                    msg.writer().writeShort(id);
+                    if (id == -1) {
+                        msg.writer().writeUTF(pet.skillUnlockHint(i, power));
                     }
                 }
 

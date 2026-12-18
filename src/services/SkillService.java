@@ -89,6 +89,12 @@ public class SkillService {
         if (player.playerSkill == null) {
             return false;
         }
+        if (player instanceof Pet pet && pet.typePet == Pet.TYPE_VIP) {
+            Skill selected = pet.playerSkill.skillSelect;
+            if (selected == null || selected.skillId == -1 || !pet.meetsSkillPower(pet.playerSkill.skills.indexOf(selected))) {
+                return false;
+            }
+        }
         if (player.playerSkill.skillSelect.template.type == 2 && canUseSkillWithMana(player) && canUseSkillWithCooldown(player)) {
             useSkillBuffToPlayer(player, plTarget);
             return true;

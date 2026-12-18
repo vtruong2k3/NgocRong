@@ -15,6 +15,7 @@ import item.Item.ItemOption;
 import map.Zone;
 import map.Service.NpcService;
 import player.Inventory;
+import player.Pet;
 import player.Player;
 import services.Service;
 import utils.Util;
@@ -419,6 +420,11 @@ public class SummonDragon {
                         break;
                     case 3: //thay chiêu 2-3 đệ tử
                         if (playerSummonShenron.pet != null) {
+                            if (playerSummonShenron.pet.typePet == Pet.TYPE_VIP) {
+                                Service.gI().sendThongBao(playerSummonShenron, "Kỹ năng của đệ tử VIP đã được cố định");
+                                reOpenShenronWishes(playerSummonShenron);
+                                return;
+                            }
                             if (playerSummonShenron.pet.playerSkill.skills.get(1).skillId != -1) {
                                 playerSummonShenron.pet.openSkill2();
                                 if (playerSummonShenron.pet.playerSkill.skills.get(2).skillId != -1) {

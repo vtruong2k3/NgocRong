@@ -1456,47 +1456,33 @@ public class UseItem {
     }
 
     private void upSkillPet(Player pl, Item item) {
-        if (pl.pet == null) {
+        Pet pet = pl.pet;
+        if (pet == null) {
             Service.gI().sendThongBao(pl, "Không thể thực hiện");
             return;
         }
+        int slot = switch (item.template.id) {
+            case 402 -> 0;
+            case 403 -> 1;
+            case 404 -> 2;
+            case 759 -> 3;
+            default -> -1;
+        };
+        if (slot < 0) {
+            return;
+        }
+        long power = pet.nPoint.power;
+        if (!pet.meetsSkillPower(slot, power)) {
+            Service.gI().sendThongBao(pl, pet.skillUnlockHint(slot, power));
+            return;
+        }
         try {
-            switch (item.template.id) {
-                case 402: //skill 1
-                    if (SkillUtil.upSkillPet(pl.pet.playerSkill.skills, 0)) {
-                        Service.gI().chatJustForMe(pl, pl.pet, "Cám ơn sư phụ");
-                        InventoryService.gI().subQuantityItemsBag(pl, item, 1);
-                    } else {
-                        Service.gI().sendThongBao(pl, "Không thể thực hiện");
-                    }
-                    break;
-                case 403: //skill 2
-                    if (SkillUtil.upSkillPet(pl.pet.playerSkill.skills, 1)) {
-                        Service.gI().chatJustForMe(pl, pl.pet, "Cám ơn sư phụ");
-                        InventoryService.gI().subQuantityItemsBag(pl, item, 1);
-                    } else {
-                        Service.gI().sendThongBao(pl, "Không thể thực hiện");
-                    }
-                    break;
-                case 404: //skill 3
-                    if (SkillUtil.upSkillPet(pl.pet.playerSkill.skills, 2)) {
-                        Service.gI().chatJustForMe(pl, pl.pet, "Cám ơn sư phụ");
-                        InventoryService.gI().subQuantityItemsBag(pl, item, 1);
-                    } else {
-                        Service.gI().sendThongBao(pl, "Không thể thực hiện");
-                    }
-                    break;
-                case 759: //skill 4
-                    if (SkillUtil.upSkillPet(pl.pet.playerSkill.skills, 3)) {
-                        Service.gI().chatJustForMe(pl, pl.pet, "Cám ơn sư phụ");
-                        InventoryService.gI().subQuantityItemsBag(pl, item, 1);
-                    } else {
-                        Service.gI().sendThongBao(pl, "Không thể thực hiện");
-                    }
-                    break;
-
+            if (SkillUtil.upSkillPet(pet.playerSkill.skills, slot)) {
+                Service.gI().chatJustForMe(pl, pet, "Cám ơn sư phụ");
+                InventoryService.gI().subQuantityItemsBag(pl, item, 1);
+            } else {
+                Service.gI().sendThongBao(pl, "Không thể thực hiện");
             }
-
         } catch (Exception e) {
             Service.gI().sendThongBao(pl, "Không thể thực hiện");
         }

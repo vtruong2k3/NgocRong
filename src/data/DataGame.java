@@ -1,4 +1,5 @@
 package data;
+import player.Pet;
 import player.system.Template.HeadAvatar;
 import player.system.Template.MapTemplate;
 
@@ -384,15 +385,19 @@ public class DataGame {
         }
     }
 
-    //head-avatar
-    public static void sendHeadAvatar(Message msg) {
-        try {
-            msg.writer().writeShort(Manager.HEAD_AVATARS.size());
-            for (HeadAvatar ha : Manager.HEAD_AVATARS) {
-                msg.writer().writeShort(ha.headId);
-                msg.writer().writeShort(ha.avatarId);
-            }
-        } catch (Exception e) {
+    private static final short VIP_PET_PORTRAIT = 16124;
+
+    public static void sendHeadAvatar(Message msg) throws IOException {
+        // V231 tra đầu trong bảng này trước khi vẽ trang đệ tử. Ưu tiên cấu hình riêng của DB.
+        boolean missingVip = Manager.HEAD_AVATARS.stream().noneMatch(ha -> ha.headId == Pet.VIP_HEAD_PART);
+        msg.writer().writeShort(Manager.HEAD_AVATARS.size() + (missingVip ? 1 : 0));
+        for (HeadAvatar ha : Manager.HEAD_AVATARS) {
+            msg.writer().writeShort(ha.headId);
+            msg.writer().writeShort(ha.avatarId);
+        }
+        if (missingVip) {
+            msg.writer().writeShort(Pet.VIP_HEAD_PART);
+            msg.writer().writeShort(VIP_PET_PORTRAIT);
         }
     }
 

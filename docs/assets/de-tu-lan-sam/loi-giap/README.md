@@ -21,6 +21,31 @@ Lệnh đầu ghi lại 31 PNG trong [data/icon/x4](../../../../data/icon/x4/) v
 | [Thân giáp](body-frames.png) | 4×4 ô 104×88, cắt nguyên cỡ. | 16095–16110 |
 | [Chân](legs-frames.png) | 4×4 ô 120×72, cắt 13 ô đầu, ba ô cuối trống. | 16111–16123 |
 
+## Trang cá nhân → Đệ tử
+
+Đây là bảng xem trang bị, chỉ số và kỹ năng, không phải menu cấp đệ của admin. Nếu đã có đủ 31 mảnh v15 trên bản đồ, chỉ cần triển khai bản server mới và [chân dung 16124](../../../../data/icon/x4/16124.png) vào đúng thư mục ảnh x4. Chân dung 216×216 là tệp độc lập, không do script tách 31 mảnh tạo lại.
+
+1. Lưu dữ liệu và dừng máy chủ bằng chức năng bảo trì. Nếu chạy từ IDE, biên dịch lại và chạy `server.ServerManager`; nếu dùng JAR, chạy `java -jar .\dist\NgocRongOnline.jar` từ gốc dự án. Chỉ chọn một cách.
+2. Đăng nhập lại V231 để nhận bảng chân dung mới. Khi `head_avatar` chưa có đầu 1689, server gửi thêm cặp 1689 → 16124. Nếu đã có cấu hình riêng, server giữ cấu hình đó. Không cần chạy SQL, xóa cache, đổi phiên bản hay cấp lại đệ.
+3. Mở Đệ tử, kiểm tra chân dung, HP/KI, sức đánh, trạng thái, trang bị và cuộn tới cuối danh sách. Đệ VIP hiển thị 5 ô theo mốc dưới đây; đệ thường giữ 4 ô. Thử thay trang bị, đóng mở lại bảng và đăng nhập lại.
+4. Nếu vẫn trống, kiểm tra đang chạy đúng bản server, đúng thư mục ảnh và `SELECT head_id, avatar_id FROM head_avatar WHERE head_id = 1689;`. Không có dòng nào là hợp lệ trên bản mới; nếu có dòng, kiểm tra PNG theo chính ID đó. Nếu vẫn lỗi, ghi lại loại đệ, mức zoom, ảnh bảng và log lúc bấm. Để quay lui, dùng lại JAR cũ hoặc biên dịch bản `b5a8c1cb`, sau đó đăng nhập lại; không cần phục hồi DB.
+
+## Sức mạnh mở chiêu VIP
+
+Tính theo **sức mạnh của đệ tử**, không phải của chủ hay số điểm tiềm năng. Khi chưa đạt, mỗi ô hiện dấu hỏi và dòng yêu cầu. Đạt đúng mốc là dùng được, không cần sách mở chiêu. Đóng và mở lại bảng Đệ tử để xem số liệu mới.
+
+| Ô | Chiêu cố định | Mốc mở |
+| --- | --- | --- |
+| 1 | Chiêu đấm Dragon | Có ngay |
+| 2 | Kamejoko | 150 triệu |
+| 3 | Thái Dương Hạ San | 1,5 tỷ |
+| 4 | Biến hình | 20 tỷ |
+| 5 | Khiên năng lượng | 40 tỷ |
+
+Đệ mới nhận ở 1,5 triệu chỉ dùng Dragon. Đệ tiến hóa giữ sức mạnh đang có nên mở ngay những ô đủ mốc. Đệ cũ có sẵn cả 5 chiêu cũng áp dụng quy tắc này, không mất cấp đã nâng. Sách không bị trừ khi ô còn khóa. Bộ chiêu cố định không đổi được qua điều ước. Nếu sức mạnh chạm trần trước mốc, kiểm tra giới hạn sức mạnh **của đệ** tại Quốc Vương, không phải cấp của chủ.
+
+Áp dụng bản server mới theo bước 1 ở trên rồi đăng nhập lại, không cần SQL hay cấp lại đệ. Nếu đủ sức mạnh nhưng ô báo “Chưa có kỹ năng”, kiểm tra dữ liệu chiêu đã lưu thay vì cấp đè lên đệ hiện tại. Muốn bỏ riêng luật mở chiêu, dùng lại JAR đã sao lưu sau bản sửa giao diện, không khôi phục DB.
+
 ## Xem trong game và khôi phục
 
 1. Bản này giữ `vsData=15`, part 1689–1691 và các độ dịch v15. Nếu đã dùng đúng [mapping v15](../../../../sql/detu_vip_lan_sam_parts.sql), không cần chạy SQL hay cấp lại đệ. Ba ảnh đứng là 16093, 16099 và 16111. Nếu máy chủ vẫn dùng mapping cũ, kiểm tra phiên bản và bản sao DB trước khi nâng cấp; không ghi đè cấu hình riêng.

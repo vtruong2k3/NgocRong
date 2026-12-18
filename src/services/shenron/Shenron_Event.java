@@ -3,6 +3,7 @@ import network.Message;
 import consts.ConstNpc;
 import consts.ConstPlayer;
 import item.Item;
+import player.Pet;
 import player.Player;
 import lombok.Getter;
 import lombok.Setter;
@@ -129,6 +130,11 @@ public class Shenron_Event {
                 switch (this.select) {
                      case 0: //thay chiêu 3-4 đệ tử
                         if (player.pet != null) {
+                            if (player.pet.typePet == Pet.TYPE_VIP) {
+                                Service.gI().sendThongBao(player, "Kỹ năng của đệ tử VIP đã được cố định");
+                                sendBlackGokuhesShenron();
+                                return;
+                            }
                             if (player.pet.playerSkill.skills.get(2).skillId != -1) {
                                 player.pet.openSkill3();
                                 if (player.pet.playerSkill.skills.get(3).skillId != -1) {

@@ -95,6 +95,7 @@ import npc.OttSettlement;
 import npc.list.QuaTrung;
 import player.Pet;
 import player.Player;
+import player.system.Template.HeadAvatar;
 import player.system.Template.SkillTemplate;
 import services.PetService;
 import skill.NClass;
@@ -194,6 +195,9 @@ public final class TestSuite {
             testAdminPetSelectionMenu();
             testAdminTargetPetAndEggHatching();
             testVipPetUpgradeAndCombatProfile();
+            testPetProfileAvatars();
+            testPetProfilePacket();
+            testVipPetSkillLocks();
             testDaMaiMapAssetLayout();
             testDaMaiFarmDropPolicy();
             testLargeMobHpDamageDoesNotOverflow();
@@ -3356,6 +3360,247 @@ public final class TestSuite {
         }
     }
 
+    private static void testPetProfileAvatars() throws IOException {
+        List<HeadAvatar> original = new ArrayList<>(Manager.HEAD_AVATARS);
+        try {
+            Manager.HEAD_AVATARS.clear();
+            Manager.HEAD_AVATARS.add(new HeadAvatar(1624, 14335));
+            checkPetProfileAvatars(16124);
+            equal(1, Manager.HEAD_AVATARS.size(), "login must not change the DB avatar list");
+            Manager.HEAD_AVATARS.add(new HeadAvatar(Pet.VIP_HEAD_PART, 6101));
+            checkPetProfileAvatars(6101);
+        } finally {
+            Manager.HEAD_AVATARS.clear();
+            Manager.HEAD_AVATARS.addAll(original);
+        }
+        for (int zoom = 1; zoom <= 4; zoom++) {
+            byte[] icon = IconProvider.DEFAULT.loadIcon(zoom, 16124);
+            check(icon != null, "VIP profile portrait exists at zoom " + zoom);
+            BufferedImage portrait = ImageIO.read(new ByteArrayInputStream(icon));
+            check(portrait != null && portrait.getWidth() == 54 * zoom && portrait.getHeight() == 54 * zoom,
+                    "VIP portrait fits the panel header at zoom " + zoom);
+        }
+    }
+
+    private static void checkPetProfileAvatars(int expectedIcon) throws IOException {
+        Message login = new Message(-30);
+        DataGame.sendHeadAvatar(login);
+        login.writer().writeShort(514); // Trường ngay sau bảng chân dung trong gói đăng nhập.
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(login.getData()))) {
+            equal(2, in.readUnsignedShort(), "exactly one VIP portrait in the login table");
+            equal(1624, in.readShort(), "existing avatar head preserved");
+            equal(14335, in.readShort(), "existing avatar image preserved");
+            equal(Pet.VIP_HEAD_PART, in.readShort(), "profile head resolves to an avatar");
+            equal(expectedIcon, in.readShort(), "prefer a configured VIP portrait over the default");
+            equal(514, in.readShort(), "field after the avatar table remains aligned");
+            equal(0, in.available(), "no duplicate avatar data");
+        } finally {
+            login.cleanup();
+        }
+    }
+
+    private static void testPetProfilePacket() throws IOException {
+        ensureDummySkillClasses();
+        installDummyTemplates();
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<Message> profiles = new ArrayList<>();
+            MySession session = new MySession(socket) {
+                @Override
+                public void sendMessage(Message msg) {
+                    if (msg.command == -107) profiles.add(new Message(msg.command, msg.getData()));
+                }
+            };
+            Player owner = new Player();
+            owner.id = 99603;
+            owner.isPlayer = true;
+            owner.setSession(session);
+            session.player = owner;
+            session.version = 231;
+            check(PetService.gI().createOrReplacePet(owner, Pet.TYPE_VIP, ConstPlayer.TRAI_DAT), "create VIP profile");
+            Pet vip = owner.pet;
+            int[] ids = {0, 7, 42, 91, 121}; // ID chiêu cấp 1, không phải ID mẫu 0, 1, 6, 13, 19.
+            for (int i = 0; i < ids.length; i++) vip.playerSkill.skills.get(i).skillId = (short) ids[i];
+            vip.nPoint.tiemNang = 5_000_000_000L;
+            vip.status = Pet.PROTECT;
+            owner.nPoint.power = 80_000_000_000L;
+            owner.playerTask.taskMain = new TaskMain();
+            owner.playerTask.taskMain.id = 99;
+            checkPetProfilePacket(session, profiles, 0, -1, -1, -1, -1);
+            long[] milestones = {150_000_000L, 1_500_000_000L, 20_000_000_000L, 40_000_000_000L};
+            int[] visible = {0, -1, -1, -1, -1};
+            for (int i = 0; i < milestones.length; i++) {
+                vip.nPoint.power = milestones[i] - 1;
+                checkPetProfilePacket(session, profiles, visible);
+                services.Service.gI().addSMTN(vip, (byte) 2, 1, false);
+                equal(milestones[i], vip.nPoint.power, "farm reaches exact pet milestone");
+                visible[i + 1] = ids[i + 1];
+                checkPetProfilePacket(session, profiles, visible);
+                vip.nPoint.power++;
+                checkPetProfilePacket(session, profiles, visible);
+            }
+            Item gear = new Item((short) 500);
+            gear.quantity = 1;
+            gear.itemOptions.add(new Item.ItemOption(47, 310));
+            vip.inventory.itemsBody.set(0, gear);
+            checkPetProfilePacket(session, profiles, ids);
+            equal(7, vip.playerSkill.skills.size(), "viewing a profile keeps all stored slots");
+            equal(Skill.KHIEN_NANG_LUONG, vip.playerSkill.skills.get(4).template.id, "fifth skill stays equipped");
+            vip.playerSkill.skills.get(4).skillId = -1;
+            checkPetProfilePacket(session, profiles, 0, 7, 42, 91, -1);
+            // Đệ cũ đã lưu đủ năm chiêu. Dựng lại theo ID mẫu và cấp, không chạy cấp đệ hay tick AI.
+            Pet loaded = new Pet(owner);
+            loaded.typePet = Pet.TYPE_VIP;
+            loaded.name = vip.name;
+            loaded.nPoint.power = 1_499_999_999L;
+            for (int id : new int[]{0, 1, 6, 13, 19}) {
+                loaded.playerSkill.skills.add(utils.SkillUtil.createSkill(id, 1));
+            }
+            loaded.playerSkill.skills.add(utils.SkillUtil.createSkillLevel0(-1));
+            loaded.playerSkill.skills.add(utils.SkillUtil.createSkillLevel0(-1));
+            owner.pet = loaded;
+            checkPetProfilePacket(session, profiles, 0, 1, -1, -1, -1);
+            loaded.nPoint.power = 40_000_000_000L;
+            checkPetProfilePacket(session, profiles, 0, 1, 6, 13, 19);
+            check(PetService.gI().createOrReplacePet(owner, (byte) 0, ConstPlayer.TRAI_DAT), "create normal profile");
+            List<Skill> skills = owner.pet.playerSkill.skills;
+            int first = skills.get(0).skillId;
+            checkPetProfilePacket(session, profiles, first, -1, -1, -1);
+            skills.subList(2, skills.size()).clear();
+            checkPetProfilePacket(session, profiles, first, -1, -1, -1);
+            equal(2, skills.size(), "rendering missing slots does not mutate legacy data");
+            owner.setSession(null);
+        } finally {
+            Manager.ITEM_TEMPLATES.clear();
+            Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
+    }
+
+    private static void checkPetProfilePacket(MySession session, List<Message> profiles, int... ids) throws IOException {
+        Pet pet = session.player.pet;
+        server.Controller.gI().onMessage(session, new Message((byte) -107, new byte[0]));
+        equal(1, profiles.size(), "one response to each pet profile request");
+        try (DataInputStream in = profiles.remove(0).reader()) {
+            equal(2, in.readByte(), "pet profile subcommand");
+            equal(pet.getAvatar(), in.readShort(), "profile uses head ID, not icon ID");
+            equal(pet.inventory.itemsBody.size(), in.readUnsignedByte(), "equipment count");
+            for (Item item : pet.inventory.itemsBody) {
+                equal(item.isNotNullItem() ? item.template.id : -1, in.readShort(), "equipped item or empty slot");
+                if (!item.isNotNullItem()) continue;
+                equal(item.quantity, in.readInt(), "item quantity");
+                equal(item.getInfo(), in.readUTF(), "item info");
+                equal(item.getContent(), in.readUTF(), "item requirements");
+                equal(item.itemOptions.size(), in.readUnsignedByte(), "option count");
+                for (Item.ItemOption option : item.itemOptions) {
+                    equal(option.optionTemplate.id, in.readUnsignedByte(), "option ID");
+                    equal(option.param, in.readUnsignedShort(), "option value");
+                }
+            }
+            equal(pet.nPoint.hp, in.readInt(), "pet HP");
+            equal(pet.nPoint.hpMax, in.readInt(), "pet max HP");
+            equal(pet.nPoint.mp, in.readInt(), "pet KI");
+            equal(pet.nPoint.mpMax, in.readInt(), "pet max KI");
+            equal(pet.nPoint.dame, in.readInt(), "pet damage");
+            equal(pet.name, in.readUTF(), "pet name");
+            check(!in.readUTF().isBlank(), "pet level caption");
+            equal(pet.nPoint.power, in.readLong(), "pet power");
+            equal(pet.nPoint.tiemNang, in.readLong(), "pet potential");
+            equal(pet.status, in.readByte(), "pet status");
+            equal(pet.nPoint.stamina, in.readShort(), "pet stamina");
+            equal(pet.nPoint.maxStamina, in.readShort(), "pet max stamina");
+            equal(pet.nPoint.crit, in.readByte(), "pet critical chance");
+            equal(pet.nPoint.def, in.readShort(), "pet defense");
+            equal(ids.length, in.readUnsignedByte(), "visible skill count for pet type " + pet.typePet);
+            String[] unlock = {"", "150tr", "1tỷ5", "20tỷ", "40tỷ"};
+            for (int i = 0; i < ids.length; i++) {
+                equal(ids[i], in.readShort(), "pet profile skill ID at slot " + i);
+                if (ids[i] == -1) {
+                    String hint = i == 4 && pet.nPoint.power >= 40_000_000_000L
+                            ? "Chưa có kỹ năng" : "Cần đạt sức mạnh " + unlock[i] + " để mở";
+                    equal(hint, in.readUTF(), "locked skill hint at slot " + i);
+                }
+            }
+            equal(0, in.available(), "no hidden slots after the declared skill list");
+        }
+    }
+
+    private static void testVipPetSkillLocks() throws Exception {
+        ensureDummySkillClasses();
+        installDummyTemplates();
+        try {
+            Player owner = new Player();
+            owner.isPlayer = true;
+            owner.nPoint.power = 80_000_000_000L;
+            check(PetService.gI().createOrReplacePet(owner, Pet.TYPE_VIP, 0), "create VIP for skill gates");
+            Pet pet = owner.pet;
+            pet.playerIntrinsic.intrinsic = new intrinsic.Intrinsic();
+            Skill dragon = pet.playerSkill.skills.get(0);
+            for (int number = 3; number <= 5; number++) {
+                var ai = Pet.class.getDeclaredMethod("useSkill" + number);
+                ai.setAccessible(true);
+                pet.playerSkill.skillSelect = dragon;
+                check(!(boolean) ai.invoke(pet), "AI rejects locked skill " + number);
+                check(pet.playerSkill.skillSelect == dragon, "locked cast does not replace the selected punch");
+            }
+            var select = Pet.class.getDeclaredMethod("selectSkillSlot", int.class);
+            select.setAccessible(true);
+            long[] milestones = {0, 150_000_000L, 1_500_000_000L, 20_000_000_000L, 40_000_000_000L};
+            for (int i = 1; i < milestones.length; i++) {
+                pet.nPoint.power = milestones[i] - 1;
+                check(!(boolean) select.invoke(pet, i), "AI cannot select slot below milestone " + i);
+                pet.nPoint.power++;
+                check((boolean) select.invoke(pet, i), "AI unlocks slot at milestone " + i);
+                check(pet.playerSkill.skillSelect == pet.playerSkill.skills.get(i), "fixed skill selected at " + i);
+            }
+            // Đặt thêm cấp 2 vào dữ liệu giả để sách thực sự có thể nâng nếu thiếu chốt sức mạnh.
+            Skill kame = pet.playerSkill.skills.get(1);
+            Skill next = new Skill(kame);
+            next.point = 2;
+            next.skillId = 8;
+            kame.template.skillss.add(next);
+            try {
+                Item book = new Item((short) 403);
+                book.quantity = 2;
+                owner.inventory.itemsBag.add(book);
+                var useBook = services.func.UseItem.class.getDeclaredMethod("upSkillPet", Player.class, Item.class);
+                useBook.setAccessible(true);
+                pet.nPoint.power = 149_999_999L;
+                useBook.invoke(services.func.UseItem.gI(), owner, book);
+                equal(2, book.quantity, "locked Kamejoko does not consume a book");
+                equal(1, pet.playerSkill.skills.get(1).point, "locked Kamejoko cannot be upgraded");
+                pet.nPoint.power++;
+                useBook.invoke(services.func.UseItem.gI(), owner, book);
+                equal(1, book.quantity, "unlocked Kamejoko consumes one book");
+                equal(2, pet.playerSkill.skills.get(1).point, "unlocked Kamejoko can be upgraded");
+                pet.nPoint.power = 1_500_000L;
+                check(!(boolean) select.invoke(pet, 1), "previously upgraded slot is locked after power drops");
+                pet.nPoint.power = 150_000_000L;
+                check((boolean) select.invoke(pet, 1), "upgraded skill is available again after farming");
+                equal(2, pet.playerSkill.skillSelect.point, "reopening does not reset the saved skill level");
+                equal(1000, pet.playerSkill.skillSelect.coolDown, "Kamejoko cooldown remains unchanged");
+            } finally {
+                kame.template.skillss.remove(next);
+            }
+            Skill shield = pet.playerSkill.skills.get(4);
+            pet.nPoint.power = 39_999_999_999L;
+            pet.playerSkill.skillSelect = shield;
+            int mp = pet.nPoint.mp;
+            check(!services.SkillService.gI().useSkill(pet, null, null, -1, null), "stale selected shield cannot bypass power");
+            check(!pet.effectSkill.isShielding && pet.nPoint.mp == mp, "locked shield consumes no KI");
+            pet.nPoint.power = 40_000_000_000L;
+            check(services.SkillService.gI().useSkill(pet, null, null, -1, null), "shield opens at exact power");
+            check(pet.effectSkill.isShielding, "unlocked shield works in combat");
+            long lastUse = shield.lastTimeUseThisSkill;
+            pet.nPoint.power = 1_500_000L;
+            check(!services.SkillService.gI().useSkill(pet, null, null, -1, null), "dropping below threshold relocks the slot");
+            equal(lastUse, shield.lastTimeUseThisSkill, "power check does not reset cooldown");
+        } finally {
+            Manager.ITEM_TEMPLATES.clear();
+            Manager.ITEM_OPTION_TEMPLATES.clear();
+        }
+    }
+
     private static void testVipPetUpgradeAndCombatProfile() throws Exception {
         ensureDummySkillClasses();
         installDummyTemplates();
@@ -3492,7 +3737,9 @@ public final class TestSuite {
         java.lang.reflect.Method useSkill5 = Pet.class.getDeclaredMethod("useSkill5");
         useSkill5.setAccessible(true);
         rose.playerIntrinsic.intrinsic = new intrinsic.Intrinsic();
-        check((boolean) useSkill5.invoke(rose), "AI can activate the fifth-slot shield skill");
+        check(!(boolean) useSkill5.invoke(rose), "evolving a low-power Rose cannot unlock the shield early");
+        rose.nPoint.power = 40_000_000_000L;
+        check((boolean) useSkill5.invoke(rose), "AI can activate shield at 40 billion power");
         check(rose.effectSkill.isShielding, "fifth-slot shield applies the shield effect");
         check(!(boolean) useSkill5.invoke(rose), "AI does not recast the shield while it is active");
 
@@ -4010,6 +4257,23 @@ public final class TestSuite {
             sd.handleWishMenuSelection(summoner, ConstNpc.SHENRON_1_3,
                     SummonDragon.SHENRON_1_STAR_WISHES_3.length - 1);
             equal(ConstNpc.SHENRON_1_1, summoner.idMark.getIndexMenu(), "Page 3 loops back to page 1");
+
+            Pet vip = new Pet(summoner);
+            vip.typePet = Pet.TYPE_VIP;
+            vip.nPoint.power = 1_500_000L;
+            vip.playerSkill.skills = PetService.createVipPetSkills();
+            summoner.pet = vip;
+            sd.showConfirmShenron(summoner, ConstNpc.SHENRON_1_1, (byte) 3);
+            sd.confirmWish(summoner);
+            check(sd.isShenronAppear(), "locked VIP slots must not waste a dragon wish");
+            services.shenron.Shenron_Event event = new services.shenron.Shenron_Event();
+            event.setPlayer(summoner);
+            event.setZone(testZone);
+            summoner.idMark.setShenronType(0);
+            event.select = 0;
+            event.confirmWish();
+            check(!event.shenronLeave, "event dragon keeps the wish when VIP skills are fixed");
+            summoner.pet = null;
 
             // 2. +10B gold adds safely without overwriting existing gold, and clamps at 200B
             summoner.inventory.gold = 5_000_000_000L;

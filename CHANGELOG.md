@@ -4,6 +4,24 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 18/12/2026 · DETU-01 · Đóng gói thay đổi bảng đệ tử và mốc mở chiêu · Chờ kiểm thử V231
+
+- Gom bản sửa chân dung, bảng kỹ năng, mốc sức mạnh, test và JAR vào cùng nhánh. Đã đối chiếu mã nguồn, JAR, PNG với bản đã thử và kiểm tra diff; không chạy lại suite trong lượt commit. Còn xác nhận trên V231 theo [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 18/12/2026 · DETU-01 · Đệ VIP farm sức mạnh để mở chiêu · Chờ kiểm thử V231
+
+- **Đổi luật:** chỉ có Dragon lúc mới nhận; Kamejoko mở ở 150 triệu, Thái Dương Hạ San 1,5 tỷ, Biến hình 20 tỷ, Khiên năng lượng 40 tỷ sức mạnh của đệ. Ô khóa hiện dấu hỏi kèm yêu cầu. Áp dụng cả đệ cũ, giữ cấp chiêu đã nâng và không trừ sách khi chưa đủ sức mạnh. Đổi chiêu cố định không mất lượt ước.
+- Ảnh người dùng xác nhận bảng đã hiện đủ 5 hàng trước khi đổi luật. Bộ test bản mới đạt `PASS: 4718 assertions` (bỏ qua symlink trên Windows), build Java 17 và 7 ca trực tiếp trên JAR đạt. Cần khởi động lại và thử farm, mở bảng, đăng nhập lại trên V231. [Cách kiểm tra](docs/assets/de-tu-lan-sam/loi-giap/README.md) · [Kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 18/12/2026 · DETU-01 · Sửa trang chỉ số và kỹ năng đệ tử · Chờ kiểm thử V231
+
+- Bổ sung [chân dung Lôi Giáp](data/icon/x4/16124.png) cho đầu 1689 khi DB chưa cấu hình. Gói -107/2 gửi đúng 5 ô VIP (gồm Khiên năng lượng) hoặc 4 ô thường, không gửi ô dự phòng và không thay đổi dữ liệu lưu.
+- Hai ca hồi quy bắt lỗi trên bản cũ. Bộ test đạt `PASS: 4215 assertions` (bỏ qua symlink trên Windows). Build Java 17 và kiểm tra trực tiếp gói tin trên JAR đạt. Chưa thử trên client sau sửa; cần [khởi động lại và đăng nhập lại](docs/assets/de-tu-lan-sam/loi-giap/README.md). Xem [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 18/12/2026 · DETU-01 · Khoanh vùng lỗi bảng Đệ tử trống · Đang làm
+
+- Ảnh client đã có Lôi Giáp trên bản đồ. Kiểm tra chỉ đọc cho thấy bảng chân dung thiếu đầu VIP và gói kỹ năng khai báo 4 nhưng ghi 7 ô. Lượt phân tích chưa sửa mã hoặc chạy test; bước kế tiếp là tái hiện bằng gói tin theo [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
 ### 18/12/2026 · DETU-01 · Lôi Giáp không cổ, sửa khe dưới cằm · Chờ kiểm thử V231
 
 - Bỏ dải da trên cả hai ảnh đầu. Chỉnh 16 thân giáp theo đường hàm và dùng 13 khung chân mới. [Hai nhịp đứng](docs/assets/de-tu-lan-sam/loi-giap/dung.png) và [các tư thế](docs/assets/de-tu-lan-sam/loi-giap/tu-the.png) chỉ dùng bộ mới, không chèn áo cũ ở ô đầu.
