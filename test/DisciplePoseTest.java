@@ -169,6 +169,11 @@ final class DisciplePoseTest {
                     require(bottomFootY - topHeadY <= 46 * zoom, "Nhân vật cao quá chuẩn NRO" + label);
                     // Kiểm tra đúng trục nhân vật, không để một tay hoặc một gối che lỗi lệch.
                     require(body.solid(0, -15 * zoom) && legs.solid(0, -14 * zoom), "Lệch hông" + label);
+                    // Hai nhịp dùng chung 16111: đũng quần phải còn nối bên dưới khóa đai.
+                    for (int x = -zoom; x < zoom; x++) {
+                        require(legs.solid(x, -8 * zoom), "Khe giữa đùi ăn vào đai" + label);
+                    }
+                    require(!legs.solid(0, -4 * zoom), "Hai ống chân dính liền" + label);
                     int left = 0, right = 0;
                     for (int x = -20 * zoom; x <= 20 * zoom; x++) {
                         if (legs.solid(x, 0)) {
@@ -178,6 +183,12 @@ final class DisciplePoseTest {
                     }
                     require(left < -3 * zoom && right >= 3 * zoom && Math.abs(left + right) <= 3 * zoom,
                             "Hai chân không cân trên bóng" + label);
+                    int leftSole = 0, rightSole = 0;
+                    for (int y = 0; y < legs.y + legs.image.getHeight(); y++) {
+                        if (legs.solid(-4 * zoom, y)) leftSole = y;
+                        if (legs.solid(4 * zoom, y)) rightSole = y;
+                    }
+                    require(leftSole == rightSole, "Hai đế giày lệch nhau" + label);
                     for (int y = 2 * zoom; y < legs.y + legs.image.getHeight(); y++) {
                         for (int x = legs.x; x < legs.x + legs.image.getWidth(); x++) {
                             require(!legs.solid(x, y), "Đế giày thấp hơn bóng" + label);

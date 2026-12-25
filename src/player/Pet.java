@@ -332,21 +332,27 @@ public class Pet extends Player {
                         followMaster(60);
                         break;
                     case PROTECT:
-                        if (useSkill3() || useSkill4() || useSkill5()) {
+                    case ATTACK:
+                        if (typePet != TYPE_VIP && (useSkill3() || useSkill4() || useSkill5())) {
                             break;
                         }
                         playerAttack = findPlayerAttack();
                         if (playerAttack != null) {
-                            if ((this.typePet == 2 || this.typePet == 4 || this.typePet == TYPE_VIP)
-                                    && Util.isTrue(1, 5) && playerAttack.nPoint.hp < 1_000_000_000
-                                    && !playerAttack.nPoint.islinhthuydanhbac && !playerAttack.isBoss) {
-                                playerAttack.setDie(this);
-                                Service.gI().chat(this, "HAKAI " + playerAttack.name + "!");
-                                Service.gI().sendThongBao(playerAttack, "Bạn đã bị Hakai!");
-                            } else {
-                                petSay(playerAttack);
-                            }
                             int disToPlayer = Util.getDistance(this, playerAttack);
+                            if (typePet == TYPE_VIP && canAttack() && useVipSupport(disToPlayer)) {
+                                break;
+                            }
+                            if (status == PROTECT) {
+                                if ((this.typePet == 2 || this.typePet == 4 || this.typePet == TYPE_VIP)
+                                        && Util.isTrue(1, 5) && playerAttack.nPoint.hp < 1_000_000_000
+                                        && !playerAttack.nPoint.islinhthuydanhbac && !playerAttack.isBoss) {
+                                    playerAttack.setDie(this);
+                                    Service.gI().chat(this, "HAKAI " + playerAttack.name + "!");
+                                    Service.gI().sendThongBao(playerAttack, "Bạn đã bị Hakai!");
+                                } else {
+                                    petSay(playerAttack);
+                                }
+                            }
                             if (disToPlayer <= ARANGE_ATT_SKILL1) {
                                 //đấm
                                 this.playerSkill.skillSelect = basicAttack();
@@ -384,7 +390,12 @@ public class Pet extends Player {
                         }
 
                         mobAttack = findMobAttack();
-                        if (mobAttack != null) {
+                        if (mobAttack == null) {
+                            idle = true;
+                        } else if (typePet == TYPE_VIP) {
+                            idle = false;
+                            attackVipMob(mobAttack);
+                        } else if (status == PROTECT) {
                             int disToMob = Util.getDistance(this, mobAttack);
                             if (disToMob <= ARANGE_ATT_SKILL1) {
                                 //đấm
@@ -419,56 +430,7 @@ public class Pet extends Player {
                                     }
                                 }
                             }
-
                         } else {
-                            idle = true;
-                        }
-
-                        break;
-                    case ATTACK:
-                        if (useSkill3() || useSkill4() || useSkill5()) {
-                            break;
-                        }
-                        playerAttack = findPlayerAttack();
-                        if (playerAttack != null) {
-                            int disToPlayer = Util.getDistance(this, playerAttack);
-                            if (disToPlayer <= ARANGE_ATT_SKILL1) {
-                                //đấm
-                                this.playerSkill.skillSelect = basicAttack();
-                                if (SkillService.gI().canUseSkillWithCooldown(this) && canAttack()) {
-                                    if (SkillService.gI().canUseSkillWithMana(this)) {
-                                        PlayerService.gI().playerMove(this, playerAttack.location.x + Util.nextInt(-60, 60), playerAttack.location.y);
-                                        SkillService.gI().useSkill(this, playerAttack, null, -1, null);
-                                    } else {
-                                        askPea();
-                                    }
-                                }
-                            } else {
-                                //chưởng
-                                if (selectSkillSlot(1)) {
-                                    if (SkillService.gI().canUseSkillWithCooldown(this) && canAttack()) {
-                                        if (SkillService.gI().canUseSkillWithMana(this)) {
-                                            SkillService.gI().useSkill(this, playerAttack, null, -1, null);
-                                        } else {
-                                            askPea();
-                                        }
-                                    }
-                                } else {
-                                    this.playerSkill.skillSelect = basicAttack();
-                                    if (SkillService.gI().canUseSkillWithCooldown(this) && canAttack()) {
-                                        if (SkillService.gI().canUseSkillWithMana(this)) {
-                                            PlayerService.gI().playerMove(this, playerAttack.location.x + Util.nextInt(-60, 60), playerAttack.location.y);
-                                            SkillService.gI().useSkill(this, playerAttack, null, -1, null);
-                                        } else {
-                                            askPea();
-                                        }
-                                    }
-                                }
-                            }
-                            return;
-                        }
-                        mobAttack = findMobAttack();
-                        if (mobAttack != null) {
                             int disToMob = Util.getDistance(this, mobAttack);
                             if (disToMob <= ARANGE_ATT_SKILL1) {
                                 this.playerSkill.skillSelect = basicAttack();
@@ -498,9 +460,6 @@ public class Pet extends Player {
                                     }
                                 }
                             }
-
-                        } else {
-                            idle = true;
                         }
                         break;
 
@@ -554,6 +513,60 @@ public class Pet extends Player {
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    private boolean useVipSupport(int distance) {
+        // Không tiêu KI/hồi chiêu ở bãi trống hoặc làm choáng ngoài tầm.
+        if (meetsSkillPower(2) && playerSkill.skills.size() > 2) {
+            Skill stun = playerSkill.skills.get(2);
+            if (stun != null && distance <= SkillUtil.getRangeStun(stun.point) && useSkill3()) {
+                return true;
+            }
+        }
+        return useSkill4() || useSkill5();
+    }
+
+    private void attackVipMob(Mob target) {
+        if (!canAttack()) {
+            return;
+        }
+        if (nPoint.stamina <= 0) {
+            askPea();
+            return;
+        }
+        int distance = Util.getDistance(this, target);
+        if (useVipSupport(distance)) {
+            return;
+        }
+
+        SkillService service = SkillService.gI();
+        Skill punch = basicAttack();
+        playerSkill.skillSelect = punch;
+        boolean punchReady = service.canUseSkillWithCooldown(this);
+        if (selectSkillSlot(1) && service.canUseSkillWithMana(this)) {
+            // Ở xa giữ nguyên vị trí bắn. Khi áp sát luân phiên theo lần đánh thành công gần nhất.
+            boolean preferKame = distance > ARANGE_ATT_SKILL1 || !punchReady
+                    || playerSkill.skillSelect.lastTimeUseThisSkill <= punch.lastTimeUseThisSkill;
+            if (preferKame && service.canUseSkillWithCooldown(this)) {
+                service.useSkill(this, null, target, -1, null);
+                return;
+            }
+            if (distance > Skill.RANGE_ATTACK_CHIEU_DAM) {
+                return;
+            }
+        }
+        playerSkill.skillSelect = punch;
+        if (!punchReady) {
+            return;
+        }
+        if (!service.canUseSkillWithMana(this)) {
+            askPea();
+            return;
+        }
+        if (distance > ARANGE_ATT_SKILL1) {
+            PlayerService.gI().playerMove(this, target.location.x + Util.nextInt(-20, 20), target.location.y);
+        }
+        service.useSkill(this, null, target, -1, null);
     }
 
     private long lastTimeAskPea;

@@ -4,6 +4,17 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 19/12/2026 · DETU-01 · Dời Santa lên mặt đường Mỏ Đá 185 · Chờ kiểm thử V231
+
+- Dời Santa từ (120,192) tới (300,168) và điểm vào từ (48,192) tới (348,168). Có thể bấm **Về Santa** ngay khi đến. Giữ nguyên 17 quái, yêu cầu sức mạnh, tỉ lệ rơi và các map khác. Server mới nhận cấu hình mặc định cũ mà không cần ghi DB.
+- `PASS: 4826 assertions` (Windows bỏ qua symlink), 8 ca SQL bảng tạm, build Java 17 và 7 ca chạy lại trên JAR đạt. Chưa dừng máy chủ hay thử trực tiếp V231. Xem [cách vào lại mỏ](docs/mo-da.md) và [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
+### 18/12/2026 · DETU-01 · Cân chân đứng và sửa cách đệ VIP dùng chiêu khi farm · Chờ kiểm thử V231
+
+- Chỉnh riêng chân 16111: hạ đáy quần, nối giáp gối và căn hai đế giày. [Dáng đứng hai hướng](docs/assets/de-tu-lan-sam/loi-giap/dung.png).
+- **Đổi hành vi AI VIP:** khi đánh quái ở Tấn công/Bảo vệ, bắn Kame từ xa thay vì chạy sát trước khi bắn, xen kẽ đấm/chưởng khi ở gần. Chỉ dùng hỗ trợ khi có mục tiêu, kiểm tra tầm Thái Dương. Giữ mốc, KI, thời gian hồi và sát thương.
+- Test đạt `PASS: 4782 assertions` (bỏ qua symlink trên Windows), build Java 17 đạt, thử lặp AI trên JAR và rà 136 ảnh ghép. Chưa khởi động lại server hoặc thử client. Xem [cách cập nhật ảnh và thử chiêu](docs/assets/de-tu-lan-sam/loi-giap/README.md) và [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).
+
 ### 18/12/2026 · DETU-01 · Đóng gói thay đổi bảng đệ tử và mốc mở chiêu · Chờ kiểm thử V231
 
 - Gom bản sửa chân dung, bảng kỹ năng, mốc sức mạnh, test và JAR vào cùng nhánh. Đã đối chiếu mã nguồn, JAR, PNG với bản đã thử và kiểm tra diff; không chạy lại suite trong lượt commit. Còn xác nhận trên V231 theo [kế hoạch DETU-01](docs/plans/DETU-01-de-tu-vip.md).

@@ -46,6 +46,12 @@ Tính theo **sức mạnh của đệ tử**, không phải của chủ hay số
 
 Áp dụng bản server mới theo bước 1 ở trên rồi đăng nhập lại, không cần SQL hay cấp lại đệ. Nếu đủ sức mạnh nhưng ô báo “Chưa có kỹ năng”, kiểm tra dữ liệu chiêu đã lưu thay vì cấp đè lên đệ hiện tại. Muốn bỏ riêng luật mở chiêu, dùng lại JAR đã sao lưu sau bản sửa giao diện, không khôi phục DB.
 
+## Kiểm tra dáng chân và chiêu lúc farm
+
+- [Chân 16111](../../../../data/icon/x4/16111.png) là ô đầu của atlas chân, dùng cho hai nhịp đứng, chưởng và khiên. Hai ủng phải cùng chạm đất, thấy rõ đùi dưới đai và giáp gối ở cả hai hướng. Nếu đã có bộ Lôi Giáp cũ, cập nhật JAR hoặc biên dịch lại mã server và thay đúng PNG này. Không đổi SQL, `part` hay ID ảnh. Sau khi khởi động lại server, nếu V231 vẫn hiện chân cũ, đóng game và chuyển **riêng** tệp `2Small16111` (x2, thay số đầu theo zoom) ra thư mục dự phòng ngoài `Data Game`, sau đó đăng nhập lại. Không cần xóa các ảnh khác.
+- Chọn **Tấn công** hoặc **Bảo vệ**, cho chủ đánh quái, kiểm tra đệ còn thể lực và KI. Chọn quái còn sống, nhiều HP, cách đệ khoảng 160 đơn vị, trong tầm tìm quái 300. Từ 150 triệu sức mạnh, đệ bắn Kamejoko ngay tại chỗ khi đủ KI và hết hồi chiêu. Khi áp sát (≤50), đệ luân phiên Dragon/Kame theo chiêu đã dùng gần nhất nếu cả hai đều sẵn sàng. Khi chưa mở Kame hoặc không đủ KI bắn, đệ có thể áp sát để đấm. Đi theo và Về nhà không tự farm.
+- Không dùng chiêu hỗ trợ khi chưa có mục tiêu. Thái Dương Hạ San cấp 1 cần mục tiêu trong tầm 150. Khi Biến hình đang thi triển, chờ hoàn tất mới thử chiêu khác. Thái Dương, Biến hình và Khiên cấp 1 tốn lần lượt 45%, 10% và 51% KI tối đa; cả ba không thể ra liên tiếp từ một bình KI nếu chưa hồi. Kiểm tra lại sau khi hồi KI hoặc đợi hết thời gian hồi chiêu. Nếu chủ đã ngừng đánh lâu và không có bùa đệ tử, hãy cho chủ đánh lại trước khi thử.
+
 ## Xem trong game và khôi phục
 
 1. Bản này giữ `vsData=15`, part 1689–1691 và các độ dịch v15. Nếu đã dùng đúng [mapping v15](../../../../sql/detu_vip_lan_sam_parts.sql), không cần chạy SQL hay cấp lại đệ. Ba ảnh đứng là 16093, 16099 và 16111. Nếu máy chủ vẫn dùng mapping cũ, kiểm tra phiên bản và bản sao DB trước khi nâng cấp; không ghi đè cấu hình riêng.

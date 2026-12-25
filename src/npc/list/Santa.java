@@ -20,8 +20,19 @@ import player.Service.InventoryService;
 
 public class Santa extends Npc {
 
+    private static final int MINE_SANTA_X = 300;
+    private static final int MINE_FLOOR_Y = 168;
+    private static final int MINE_ENTRY_X = MINE_SANTA_X + 48;
+
     public Santa(int mapId, int status, int cx, int cy, int tempId, int avartar) {
         super(mapId, status, cx, cy, tempId, avartar);
+        // DB cũ đặt Santa dưới sàn một ô. Không thay tọa độ riêng của các máy chủ khác.
+        if (mapId == ConstMap.MAP_MO_DA_MAI && cx == 120 && cy == 192
+                && map != null && map.tileId == 31 && map.bgId == 18 && map.type == ConstMap.MAP_NORMAL
+                && "Mỏ Đá".equals(map.mapName)) {
+            this.cx = MINE_SANTA_X;
+            this.cy = MINE_FLOOR_Y;
+        }
     }
 
     @Override
@@ -98,7 +109,7 @@ public class Santa extends Npc {
                         case 5 -> ShopService.gI().opendShop(player, "SANTA_DANH_HIEU", false);
                         case 6 -> ShopService.gI().opendShop(player, "SHOP_VIP", false);
                         case 7 -> ChangeMapService.gI().changeMapNonSpaceship(
-                        player, ConstMap.MAP_MO_DA_MAI, 48, 192);
+                                player, ConstMap.MAP_MO_DA_MAI, MINE_ENTRY_X, MINE_FLOOR_Y);
                     }
                 }
             }

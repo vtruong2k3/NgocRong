@@ -8,7 +8,7 @@ WHERE `id` = 185
   AND `type` = 0
   AND `tile_id` = 31
   AND `bg_id` = 18
-  AND `npcs` = '[[39,120,192]]';
+  AND `npcs` IN ('[[39,300,168]]', '[[39,120,192]]');
 
 -- Dọn hàng farm ID 164 do bản migration cũ tạo; hàng map 164 tên khác được giữ nguyên.
 DELETE FROM map_template

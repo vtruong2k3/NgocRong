@@ -198,7 +198,9 @@ public final class TestSuite {
             testPetProfileAvatars();
             testPetProfilePacket();
             testVipPetSkillLocks();
+            testVipPetFarmSkills();
             testDaMaiMapAssetLayout();
+            testDaMaiSantaPosition();
             testDaMaiFarmDropPolicy();
             testLargeMobHpDamageDoesNotOverflow();
             testDaMaiMapEntryPolicy();
@@ -3601,6 +3603,160 @@ public final class TestSuite {
         }
     }
 
+    private static void testVipPetFarmSkills() throws IOException {
+        ensureDummySkillClasses();
+        map.Map field = new map.Map(1, "PetFarm", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[12][32], new int[0], 1, 15, new ArrayList<>());
+        Zone zone = field.zones.get(0);
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            List<Message> attacks = new ArrayList<>();
+            MySession session = new MySession(socket) {
+                @Override public void sendMessage(Message msg) {
+                    if (msg.command == 54) attacks.add(new Message(msg.command, msg.getData()));
+                }
+            };
+            Player owner = new Player();
+            owner.id = 99604;
+            owner.isPlayer = true;
+            owner.nPoint.hp = owner.nPoint.hpMax = 1000;
+            owner.lastTimePlayerNotAttack = System.currentTimeMillis();
+            owner.playerTask.taskMain = new TaskMain();
+            owner.playerTask.taskMain.id = 99;
+            check(PetService.gI().createOrReplacePet(owner, Pet.TYPE_VIP, 0), "create pet for combat ticks");
+            owner.setSession(session);
+            session.player = owner;
+            owner.zone = zone;
+            zone.addPlayer(owner);
+            Pet pet = owner.pet;
+            pet.zone = zone;
+            zone.addPlayer(pet);
+            pet.playerIntrinsic.intrinsic = new intrinsic.Intrinsic();
+            pet.status = Pet.ATTACK;
+            pet.nPoint.power = 240_000_000L;
+            pet.nPoint.mpg = 5_000;
+            pet.nPoint.dameg = 50;
+            pet.nPoint.calPoint();
+            pet.nPoint.setFullHpMp();
+            pet.location.x = owner.location.x = 100;
+            pet.location.y = owner.location.y = 96;
+            Mob mob = new Mob();
+            mob.id = 3;
+            mob.zone = zone;
+            mob.location.x = 260;
+            mob.location.y = 96;
+            mob.point.setHpFull(1_000_000);
+            mob.point.hp = mob.point.maxHp;
+            zone.mobs.add(mob);
+            List<Skill> skills = pet.playerSkill.skills;
+            Skill dragon = skills.get(0), kame = skills.get(1);
+            dragon.damage = 100;
+            kame.skillId = 7;
+            kame.damage = 150;
+            kame.manaUse = 30;
+            int[] costs = {45, 10, 51};
+            int[] cooldowns = {60_000, 300_000, 75_000};
+            for (int i = 0; i < costs.length; i++) {
+                Skill support = skills.get(i + 2);
+                SkillTemplate template = new SkillTemplate();
+                template.id = support.template.id;
+                template.type = 3;
+                template.manaUseType = 1;
+                support.template = template;
+                support.manaUse = costs[i];
+                support.coolDown = cooldowns[i];
+            }
+            pet.update();
+            checkPetAttack(attacks, pet, mob, 7);
+            check(mob.point.hp < 1_000_000, "ranged Kamejoko deals damage");
+            equal(100, pet.location.x, "fire Kamejoko before moving next to the monster");
+            kame.lastTimeUseThisSkill = System.currentTimeMillis();
+            pet.update();
+            check(attacks.isEmpty() && pet.location.x == 100, "a cooling ranged skill does not teleport the pet");
+            for (byte mode : new byte[]{Pet.ATTACK, Pet.PROTECT}) {
+                pet.status = mode;
+                pet.location.x = mob.location.x - 10;
+                dragon.lastTimeUseThisSkill = 0;
+                kame.lastTimeUseThisSkill = System.currentTimeMillis();
+                pet.update();
+                checkPetAttack(attacks, pet, mob, 0);
+                pet.location.x = mob.location.x - 10;
+                dragon.lastTimeUseThisSkill = 2;
+                kame.lastTimeUseThisSkill = 1;
+                pet.update();
+                checkPetAttack(attacks, pet, mob, 7);
+                kame.lastTimeUseThisSkill = 3;
+                pet.update();
+                checkPetAttack(attacks, pet, mob, 0);
+            }
+            pet.nPoint.power = 149_999_999L;
+            pet.location.x = 100;
+            dragon.lastTimeUseThisSkill = kame.lastTimeUseThisSkill = 0;
+            pet.update();
+            checkPetAttack(attacks, pet, mob, 0);
+            pet.nPoint.power = 150_000_000L;
+            pet.location.x = 100;
+            pet.nPoint.mp = 20;
+            dragon.lastTimeUseThisSkill = 0;
+            pet.update();
+            checkPetAttack(attacks, pet, mob, 0);
+            owner.doesNotAttack = true;
+            pet.status = Pet.ATTACK;
+            pet.location.x = 100;
+            pet.nPoint.mp = pet.nPoint.mpMax;
+            pet.update();
+            check(attacks.isEmpty(), "idle master cannot bypass pet attack restriction via ranged skill");
+            owner.doesNotAttack = false;
+            pet.nPoint.power = 40_000_000_000L;
+            pet.status = Pet.FOLLOW;
+            pet.update();
+            check(attacks.isEmpty() && !mob.effectSkill.isStun, "follow mode does not initiate combat");
+            pet.status = Pet.ATTACK;
+            mob.point.hp = 0;
+            pet.update();
+            for (int slot = 2; slot < 5; slot++) {
+                equal(0L, skills.get(slot).lastTimeUseThisSkill, "no support cast on empty map, slot " + slot);
+            }
+            mob.point.hp = mob.point.maxHp;
+            pet.idle = false;
+            pet.location.x = 100;
+            pet.nPoint.power = 1_500_000_000L;
+            pet.nPoint.mp = pet.nPoint.mpMax;
+            kame.lastTimeUseThisSkill = 0;
+            pet.update();
+            checkPetAttack(attacks, pet, mob, 7);
+            equal(0L, skills.get(2).lastTimeUseThisSkill, "do not waste stun out of range");
+            pet.location.x = mob.location.x - 50;
+            pet.update();
+            check(mob.effectSkill.isStun, "Thái Dương stuns an in-range monster");
+            pet.nPoint.power = 20_000_000_000L;
+            pet.update();
+            check(pet.effectSkill.isUseSkillMonkey, "Biến hình starts when eligible in combat");
+            pet.effectSkill.lastTimeUseSkillMonkey = 0;
+            pet.nPoint.power = 40_000_000_000L;
+            pet.nPoint.mp = pet.nPoint.mpMax * 40 / 100;
+            pet.update();
+            check(pet.effectSkill.isMonkey && !pet.effectSkill.isShielding, "Khiên waits for sufficient KI after transformation");
+            pet.nPoint.mp = pet.nPoint.mpMax;
+            pet.update();
+            check(pet.effectSkill.isShielding, "Khiên can follow completed transformation after restoring KI");
+            zone.removePlayer(pet);
+            zone.removePlayer(owner);
+            owner.setSession(null);
+        }
+    }
+
+    private static void checkPetAttack(List<Message> attacks, Pet pet, Mob mob, int expectedSkill) throws IOException {
+        equal(1, attacks.size(), "one pet attack per tick");
+        try (DataInputStream in = attacks.remove(0).reader()) {
+            equal(pet.id, in.readInt(), "packet 54 comes from disciple");
+            equal(expectedSkill, in.readUnsignedByte(), "client sees the intended attack skill");
+            equal(mob.id, in.readUnsignedByte(), "client sees the monster target");
+            equal(0, in.available(), "no trailing attack data");
+        }
+    }
+
     private static void testVipPetUpgradeAndCombatProfile() throws Exception {
         ensureDummySkillClasses();
         installDummyTemplates();
@@ -3783,6 +3939,136 @@ public final class TestSuite {
         equal(4_802, farmMap.length, "Da Mai cave map has a complete 60 by 80 tile payload");
         check(Arrays.equals(caveMap, farmMap),
                 "Da Mai uses the known-good cave terrain without modifying the original asset");
+    }
+
+    private static void testDaMaiSantaPosition() throws IOException {
+        byte[] tiles = Files.readAllBytes(Path.of("data/map/tile_map_data/185"));
+        int[][] grid = new int[tiles[1]][tiles[0]];
+        for (int y = 0; y < grid.length; y++) {
+            for (int x = 0; x < grid[y].length; x++) grid[y][x] = tiles[2 + y * grid[y].length + x];
+        }
+        int[] tops = null;
+        try (DataInputStream data = new DataInputStream(Files.newInputStream(Path.of("data/map/tile_set_info")))) {
+            int sets = data.readUnsignedByte();
+            for (int set = 1; set <= sets; set++) {
+                for (int group = data.readUnsignedByte(); group > 0; group--) {
+                    int type = data.readInt();
+                    int count = data.readUnsignedByte();
+                    if (set == 31 && type == ConstMap.TILE_TOP) {
+                        tops = new int[count];
+                        for (int i = 0; i < count; i++) tops[i] = data.readByte();
+                    } else {
+                        data.skipNBytes(count);
+                    }
+                }
+            }
+        }
+        check(tops != null, "cave tile set defines a walking surface");
+        map.Map mine = new map.Map(185, "Mỏ Đá", (byte) 2, (byte) 31, (byte) 18, (byte) 0,
+                ConstMap.MAP_NORMAL, grid, tops, 1, 12, new ArrayList<>());
+        map.Map island = new map.Map(5, "Đảo Kamê", (byte) 0, (byte) 3, (byte) 2, (byte) 0,
+                ConstMap.MAP_NORMAL, new int[20][60], new int[0], 1, 12, new ArrayList<>());
+        List<map.Map> previousMaps = new ArrayList<>(Manager.MAPS);
+        List<Npc> previousNpcs = new ArrayList<>(Manager.NPCS);
+        int oldTemplateCount = Manager.NPC_TEMPLATES.size();
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket client = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            Manager.MAPS.clear();
+            Manager.MAPS.add(island);
+            Manager.MAPS.add(mine);
+            while (Manager.NPC_TEMPLATES.size() <= ConstNpc.SANTA) {
+                Manager.NPC_TEMPLATES.add(new player.system.Template.NpcTemplate());
+            }
+            island.initNpc(new byte[]{ConstNpc.SANTA}, new short[]{984}, new short[]{408});
+            mine.initNpc(new byte[]{ConstNpc.SANTA}, new short[]{120}, new short[]{192}); // DB trước sửa
+            Npc santa = mine.npcs.get(0);
+            equal(mine.yPhysicInTop(santa.cx, 0), santa.cy, "Santa stands on the first floor, not in rock");
+            equal(300, santa.cx, "mine Santa is clear of the first monster");
+            equal(168, santa.cy, "Santa height matches the entrance ledge");
+            Npc custom = NpcFactory.createNPC(185, 1, 252, 168, ConstNpc.SANTA);
+            equal(252, custom.cx, "custom Santa position preserved");
+            Npc other = NpcFactory.createNPC(13, 1, 120, 192, ConstNpc.SANTA);
+            equal(192, other.cy, "other Santa maps untouched");
+            List<Message> packets = new ArrayList<>();
+            MySession session = new MySession(client) {
+                @Override public void sendMessage(Message msg) {
+                    if (msg.command == -24 || msg.command == 32) packets.add(new Message(msg.command, msg.getData()));
+                }
+            };
+            Player visitor = new Player();
+            visitor.id = 99545;
+            visitor.name = "MineVisitor";
+            visitor.isPlayer = true;
+            visitor.setSession(session);
+            session.player = visitor;
+            visitor.nPoint.power = MapEntryPolicy.MIN_DA_MAI_POWER;
+            visitor.zone = island.zones.get(0);
+            visitor.zone.addPlayer(visitor);
+            visitor.location.x = 984;
+            visitor.location.y = 408;
+            Npc source = island.npcs.get(0);
+            source.openBaseMenu(visitor);
+            packets.clear();
+            source.confirmMenu(visitor, 7);
+            check(visitor.zone.map == mine, "Santa takes the player to the mine");
+            equal(348, visitor.location.x, "mine arrival X");
+            equal(mine.yPhysicInTop(visitor.location.x, 0), visitor.location.y, "arrival is on the top surface");
+            equal(48, utils.Util.getDistance(visitor, santa), "arrival is separate from Santa but within 60");
+            check(mine.getNpc(visitor, ConstNpc.SANTA) == santa && santa.canConfirmNpc(visitor), "can use return NPC immediately");
+            Message mapPacket = packets.stream().filter(m -> m.command == -24).findFirst().orElseThrow();
+            try (DataInputStream in = mapPacket.reader()) {
+                equal(185, in.readUnsignedByte(), "wire map ID");
+                in.skipNBytes(4);
+                equal("Mỏ Đá", in.readUTF(), "wire map name");
+                in.readByte();
+                equal(348, in.readShort(), "wire arrival X");
+                equal(168, in.readShort(), "wire arrival Y");
+                in.skipNBytes(3); // Không có waypoint, quái hoặc mục bổ sung trong zone thử.
+                equal(1, in.readUnsignedByte(), "one mine NPC on wire");
+                in.readByte();
+                equal(300, in.readShort(), "wire Santa X");
+                equal(168, in.readShort(), "wire Santa Y");
+                equal(ConstNpc.SANTA, in.readByte(), "mine return NPC");
+            }
+            String seed = Files.readString(Path.of("nro.sql"));
+            String mineRow = seed.substring(seed.indexOf("(185, 'Mỏ Đá',")).split(";", 2)[0];
+            check(mineRow.contains("'[[39,300,168]]'"), "new database has the corrected mine Santa");
+            String mobJson = mineRow.substring(mineRow.indexOf("[["), mineRow.indexOf("]]'") + 2);
+            JSONArray monsters = (JSONArray) JSONValue.parse(mobJson);
+            equal(17, monsters.size(), "keep the existing mine spawns");
+            for (Object row : monsters) {
+                JSONArray monster = (JSONArray) row;
+                int x = ((Number) monster.get(3)).intValue(), y = ((Number) monster.get(4)).intValue();
+                check(utils.Util.getDistance(x, y, santa.cx, santa.cy) > 100
+                        && utils.Util.getDistance(x, y, visitor.location.x, visitor.location.y) > 100,
+                        "mine entrance and NPC outside initial monster range");
+            }
+            packets.clear();
+            santa.openBaseMenu(visitor);
+            try (DataInputStream in = packets.get(0).reader()) {
+                equal(ConstNpc.SANTA, in.readShort(), "return menu belongs to Santa");
+                in.readUTF();
+                equal(1, in.readUnsignedByte(), "return menu length");
+                equal("Về Santa", in.readUTF(), "return option is reachable");
+            }
+            visitor.location.x = santa.cx + 61;
+            check(!santa.canConfirmNpc(visitor), "no remote interaction at 61");
+            visitor.location.x = santa.cx + 60;
+            check(santa.canConfirmNpc(visitor), "normal interaction at 60");
+            visitor.nPoint.power = 0;
+            santa.confirmMenu(visitor, 0);
+            check(visitor.zone.map == island && visitor.location.x == 984 && visitor.location.y == 408,
+                    "return to the original Santa on map 5 remains available");
+            visitor.zone.removePlayer(visitor);
+            visitor.setSession(null);
+        } finally {
+            Manager.NPC_TEMPLATES.subList(oldTemplateCount, Manager.NPC_TEMPLATES.size()).clear();
+            Manager.MAPS.clear();
+            Manager.MAPS.addAll(previousMaps);
+            Manager.NPCS.clear();
+            Manager.NPCS.addAll(previousNpcs);
+        }
     }
 
     private static void testDaMaiFarmDropPolicy() {
