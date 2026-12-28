@@ -4,6 +4,12 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 28/12/2026 · P2-08 · Vá NPE khi đệ đã giải phóng mà vẫn tính KI · Chờ kiểm thử client
+
+- Rà lại bản sửa `P2-08` phát hiện khối thưởng KI mới đọc `pet.master.fusion` mà chỉ kiểm tra `isPet`. `Pet.dispose()` đặt `master = null` và `Pet.unFusion()` gọi `Service.gI().point(master)`, nên đường này có thể ném `NullPointerException`. Thêm kiểm tra `master != null` trước khi đọc `fusion`. Không đổi công thức và không ảnh hưởng đệ đang hoạt động bình thường.
+- `test/run-tests.ps1`: `PASS: 4961 assertions`, bỏ qua symlink trên Windows. Chưa tái hiện được đường NPE trên client nên đây là phòng ngừa theo mã, không phải ca đã thấy lỗi thực tế.
+- [Kế hoạch P2-08](docs/plans/P2-08-chi-so-de-tu.md)
+
 ### 28/12/2026 · P1-11 · Lưu định kỳ nhân vật đang online · Chờ kiểm thử server/DB thật
 
 - Thêm [AutoSaveService](src/server/AutoSaveService.java): mỗi giây xếp lưu tối đa 5 người đến hạn, chu kỳ đọc từ `server.autosave.seconds` (mặc định 300, `0` là tắt, dưới 60 nâng lên 60), thử lại sau 30 giây khi lỗi, tự dừng khi bảo trì.

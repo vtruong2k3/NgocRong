@@ -901,7 +901,8 @@ public class NPoint {
         }
 
         // Thưởng KI cho đệ khi sư phụ hợp thể Porata (tính trên mpMax đang dựng, không dùng this.mpMax)
-        if (this.player.isPet) {
+        // pet.master bị đặt null trong Pet.dispose(), nên phải kiểm tra trước khi đọc fusion.
+        if (this.player.isPet && ((Pet) this.player).master != null) {
             Pet pet = (Pet) this.player;
             if (pet.master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA
                     || pet.master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2) {
