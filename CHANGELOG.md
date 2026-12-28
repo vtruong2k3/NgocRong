@@ -4,6 +4,44 @@ Mỗi lượt làm việc có một mục, mới nhất ở trên. Xem [quy trì
 
 ## Chưa phát hành
 
+### 28/12/2026 · P1-11 · Lưu định kỳ nhân vật đang online · Chờ kiểm thử server/DB thật
+
+- Thêm [AutoSaveService](src/server/AutoSaveService.java): mỗi giây xếp lưu tối đa 5 người đến hạn, chu kỳ đọc từ `server.autosave.seconds` (mặc định 300, `0` là tắt, dưới 60 nâng lên 60), thử lại sau 30 giây khi lỗi, tự dừng khi bảo trì.
+- Tác vụ chạy trên luồng gói tin của chính người chơi qua [InternalTaskMessage](src/network/InternalTaskMessage.java) nên túi và rương không đổi giữa chừng; tác vụ lỗi không làm chết vòng xử lý gói tin.
+- [PlayerDAO.tryAutoSave](src/database/PlayerDAO.java) chỉ giữ `saveLock`, không giữ monitor `Player` nên combat không bị đứng. `resolveSavePosition` lưu người online về nhà, người đã thoát giữ map lúc thoát; map phó bản và Sao Đen vẫn đưa về nhà. Sửa thêm lỗi cũ: `getMapCanJoin` trả null khi khu đầy từng bị hiểu nhầm là map bị cấm.
+- Gán `mapIdBeforeLogout` và mốc lưu khi nạp nhân vật. Lưu ngay cả hai bên sau cược OTT, thách đấu và cho đậu.
+- `test/run-tests.ps1`: `PASS: 4961 assertions` (thêm `testAutoSaveScheduling`, `testSavePositionResolution`, `testInternalTaskMessage`), bỏ qua symlink trên Windows. `build.bat` trong bản sao tạm đạt, JAR 1.585.838 byte. Chưa diễn tập sập nguồn trên DB thử và chưa đo tải.
+- [Kế hoạch P1-11](docs/plans/P1-11-luu-dinh-ky-nhan-vat.md) · [Hướng dẫn lưu định kỳ](docs/luu-dinh-ky.md)
+
+### 28/12/2026 · P2-17, P2-18, P2-08 · Mục tiêu boss lớn, giá Quốc Vương và chỉ số đệ tử · Chờ kiểm thử client
+
+- **P2-17:** `Mob.getPlayerCanAttack` không còn dùng `|| isBigBoss()` để bỏ qua toàn bộ điều kiện lọc. Robot Bảo Vệ và Vua Bạch Tuộc chỉ giữ tầm đánh không giới hạn, không chọn người đã chết, người vô hình, người có vệ tinh phòng thủ hay đệ kiểng. Quái thường giữ nguyên hành vi.
+- **P2-18:** thêm `OpenPowerService.buySpeedOpen`, thu 500 triệu **vàng** qua `ShopCostPayment` cho cả bản thân và đệ; nhãn nút của đệ sửa từ ngọc sang vàng. Nhánh xác nhận của đệ kiểm tra `pet == null` thay vì lỗi.
+- **P2-08 (ba lỗi đầu):** `NPoint.setMpMax` tính trên `mpMax` đang dựng nên KI hợp thể không còn tăng dần (8.000 → 9.800 → 9.800…), đưa khối thưởng Mabư ra khỏi điều kiện set World Cup; bỏ khối cộng trùng +20% trong `setDame` nên đệ Black Goku hợp thể còn +40%, khớp HP và KI; `PetService.createNewPet` chọn đúng bảng chỉ số gốc (Mabư 50–120, Beerus/Black/Rose 70–140). Đệ đã lưu giữ nguyên chỉ số gốc.
+- **Cảnh báo cân bằng:** người đang có KI hợp thể bị thổi phồng sẽ thấy KI **giảm** về đúng mức; đệ Black Goku hợp thể yếu hơn; đệ Mabư tạo mới yếu hơn, đệ Beerus/Black/Rose tạo mới mạnh hơn.
+- `test/run-tests.ps1`: `PASS: 4923 assertions` (thêm `testBigBossTargetFilter`, `testSpeedOpenPowerPayment`, `testDiscipleStatFormulas`), bỏ qua symlink trên Windows. `build.bat` trong bản sao tạm đạt, JAR 1.580.664 byte. Chưa thử trên client.
+- [Plan P2-17, P2-18](docs/plans/P2-17-P2-18-muc-tieu-quai-gia-quoc-vuong.md) · [Plan P2-08](docs/plans/P2-08-chi-so-de-tu.md)
+
+### 28/12/2026 · P0-20 · Đổi VND lấy Thỏi vàng trong một giao dịch · Chờ kiểm thử client/DB thật
+
+- Thêm [VndExchange](src/services/func/VndExchange.java): tính túi trước, trừ `account.vnd` bằng câu lệnh có điều kiện số dư, ghi túi trong cùng giao dịch, RAM chỉ đổi sau commit. Số tiền phải từ 10.000đ đến 500.000đ và là bội của 1.000đ; số lẻ bị từ chối thay vì trừ đủ mà nhận thiếu. Lỗi DB không xác định được thì chặn lần lưu kế tiếp và ngắt phiên để đăng nhập lại.
+- Thêm `Player.saveLock` dùng chung cho `tryUpdatePlayer`, `VndExchange` và `Trade`, tránh ghi đè túi giữa hai luồng. Xóa `PlayerDAO.subvnd`. Nhánh đổi tiền trong [Input](src/services/func/Input.java) báo đúng từng lỗi và chỉ gửi lại túi khi thành công.
+- `test/run-tests.ps1`: `PASS: 4868 assertions` (thêm `testVndExchange`, 42 assertion), bỏ qua symlink trên Windows. `build.bat` trong bản sao tạm đạt, JAR 1.578.660 byte. Chưa thử client, DB thật hay ca đổi VND xen giữa lúc chốt giao dịch.
+- [Kế hoạch P0-20](docs/plans/P0-20-doi-vnd-thoi-vang.md) · [Hướng dẫn đổi VND](docs/doi-vnd.md)
+
+### 28/12/2026 · P0-20, P1-11, P2-08, P2-17, P2-18 · Lập plan sửa lỗi lưu, đổi VND và chỉ số · Đã lập kế hoạch
+
+- Lập plan cho: đổi VND lấy Thỏi vàng, lưu định kỳ, chỉ số đệ tử, mục tiêu boss lớn và giá ở Quốc Vương. Thêm bốn mã mới vào kế hoạch P0–P2. Chưa sửa mã, test, cấu hình hay SQL.
+- Chỉ đọc mã và đổi tài liệu nên không chạy lại suite; kết quả gần nhất trong ngày là `PASS: 4826 assertions`.
+- Đã chốt: từ chối số tiền không chẵn 1.000đ; lưu mỗi 300 giây; đệ Black Goku hợp thể +40% sức đánh; chỉ số gốc đệ mới Mabư 50–120, Beerus/Black/Rose 70–140; Quốc Vương thu 500 triệu vàng. Thứ tự làm: `P0-20`, `P2-17`/`P2-18`, `P2-08`, `P1-11`.
+- [P0-20](docs/plans/P0-20-doi-vnd-thoi-vang.md) · [P1-11](docs/plans/P1-11-luu-dinh-ky-nhan-vat.md) · [P2-08](docs/plans/P2-08-chi-so-de-tu.md) · [P2-17, P2-18](docs/plans/P2-17-P2-18-muc-tieu-quai-gia-quoc-vuong.md)
+
+### 28/12/2026 · DOC-02 · Đọc lại và tổng hợp hiện trạng dự án · Chỉ đọc, không đổi mã
+
+- Rà khởi động, mạng, lưu dữ liệu, gameplay, kinh tế, NPC, quản trị, schema và test trên `main` (`61d55090`). Không sửa mã, test, cấu hình hay SQL nên không lập plan riêng.
+- `test/run-tests.ps1` đạt `PASS: 4826 assertions` (JDK 21.0.11, `--release 17`; bỏ qua kiểm tra symlink trên Windows). Không chạy build, server, DB hoặc client.
+- Ghi nhận thêm một số rủi ro chưa có mã task, chủ yếu ở lưu dữ liệu và đổi tiền nạp. Chi tiết đã trả lời trong cuộc trò chuyện; bước tiếp là chốt mã task và lập plan trong [kế hoạch P0–P2](KE_HOACH_FIX_P0_P1_P2.md).
+
 ### 19/12/2026 · DETU-01 · Dời Santa lên mặt đường Mỏ Đá 185 · Chờ kiểm thử V231
 
 - Dời Santa từ (120,192) tới (300,168) và điểm vào từ (48,192) tới (348,168). Có thể bấm **Về Santa** ngay khi đến. Giữ nguyên 17 quái, yêu cầu sức mạnh, tỉ lệ rơi và các map khác. Server mới nhận cấu hình mặc định cũ mà không cần ghi DB.

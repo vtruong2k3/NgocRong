@@ -297,6 +297,8 @@ public class NTTSqlFetcher {
                     player.location.y = 408;
                 }
 
+                player.mapIdBeforeLogout = mapId;
+                player.lastSavedAt = System.currentTimeMillis();
                 player.zone = MapService.gI().getMapCanJoin(player, mapId, -1);
             } catch (Exception e) {
                 Logger.error(e + "\n");

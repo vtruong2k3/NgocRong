@@ -8,6 +8,7 @@ package server;
 import services.shenron.Shenron_Manager;
 import managers.ConsignShopManager;
 import database.HistoryTransactionDAO;
+import database.PlayerDAO;
 import boss.BossManager.BossManager;
 import boss.BossManager.OtherBossManager;
 import boss.BossManager.TreasureUnderSeaManager;
@@ -82,6 +83,15 @@ public class ServerManager {
     new Thread(Shenron_Manager.gI(), "Update Shenron").start();
     BossManager.gI().loadBoss();
     Manager.MAPS.forEach(map.Map::initBoss);
+    AutoSaveService.ACTIVE = new AutoSaveService(
+            Client.gI()::getPlayersSnapshot,
+            (player, task) -> player.getSession() != null
+                    && player.getSession().getQueueHandler() != null
+                    && player.getSession().getQueueHandler().addMessage(new network.InternalTaskMessage(task)),
+            PlayerDAO::tryAutoSave,
+            System::currentTimeMillis,
+            AutoSaveService.intervalMillisFromConfig(Manager.AUTOSAVE_SECONDS));
+    AutoSaveService.ACTIVE.start();
     List<Runnable> PhoBan = new ArrayList<>();
     PhoBan.add(BossManager.gI());
     PhoBan.add(YardartManager.gI());

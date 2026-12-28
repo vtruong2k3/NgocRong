@@ -204,10 +204,14 @@ public class SuperRankDAO {
         if (player == null || !player.idMark.isLoadedAllDataPlayer() || player.skipDatabaseSaveAfterTradeFailure) {
             return;
         }
+        // Ghi data_inventory nên phải chờ lần lưu khác của cùng nhân vật (P0-20, P1-11)
+        player.saveLock.lock();
         try (Connection con = BlackGokuManager.getConnection()) {
             updatePlayer(con, player);
         } catch (Exception e) {
             Logger.logException(SuperRankDAO.class, e);
+        } finally {
+            player.saveLock.unlock();
         }
     }
 

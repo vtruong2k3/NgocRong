@@ -9,7 +9,6 @@ import clan.Clan;
 import clan.ClanMember;
 import data.BlackGokuManager;
 import consts.ConstNpc;
-import database.PlayerDAO;
 import item.Item;
 import map.Zone;
 import npc.Npc;
@@ -128,31 +127,32 @@ public class Input {
                 text[i] = msg.reader().readUTF();
             }
             switch (player.idMark.getTypeInput()) {
-                case TRADE_GOLD:
-                    int cuantity1 = Integer.valueOf(text[0]);
-                    if (!player.getSession().actived) {
-                        Service.gI().sendThongBao(player, "Vui lòng kích hoạt tài khoản!");
+                case TRADE_GOLD: {
+                    int cuantity1;
+                    try {
+                        cuantity1 = Integer.parseInt(text[0].trim());
+                    } catch (NumberFormatException e) {
+                        Service.gI().sendThongBao(player, "Số tiền không hợp lệ");
                         break;
                     }
-                    if (cuantity1 < 10000 || cuantity1 > 500_000) {
-                        Service.gI().sendThongBao(player, "Tối thiểu 10.000Đ và tối đa 500.000Đ");
-                        break;
-                    }
-                    if (player.getSession().vnd < cuantity1) {
-                        Service.gI().sendThongBao(player, "Số dư không đủ vui lòng nạp thêm!\n Web: NroBlackgoku.click");
-                    } else {
-                        PlayerDAO.subvnd(player, cuantity1);
-                        // Tính số lượng item id 457, 1000 VND = 2 item
-                        int soLuongItem = (cuantity1 / 1000) * 2;
-                        // Tạo item với id 457 và số lượng tương ứng
-                        Item item457 = ItemService.gI().createNewItem((short) 457, 1);
-                        item457.quantity = soLuongItem;
-                        InventoryService.gI().addItemBag(player, item457);
+                    VndExchange.Result result = VndExchange.exchange(player, cuantity1, BlackGokuManager::getConnection);
+                    String message = switch (result) {
+                        case SUCCESS -> "Đã đổi thành công. Bạn nhận được "
+                                + cuantity1 / VndExchange.STEP_VND * VndExchange.BARS_PER_STEP + " Thỏi vàng.";
+                        case INVALID_AMOUNT -> "Nhập từ 10.000Đ đến 500.000Đ, là bội của 1.000Đ";
+                        case NOT_ACTIVED -> "Vui lòng kích hoạt tài khoản!";
+                        case NOT_ENOUGH_VND -> "Số dư không đủ vui lòng nạp thêm!\n Web: NroBlackgoku.click";
+                        case BAG_FULL -> "Hành trang đã đầy, chưa trừ tiền";
+                        case UNAVAILABLE, DATABASE_ERROR -> "Chưa đổi được, vui lòng thử lại";
+                    };
+                    Service.gI().sendThongBao(player, message);
+                    if (result == VndExchange.Result.SUCCESS) {
                         InventoryService.gI().sendItemBags(player);
-
-                        Service.gI().sendThongBao(player, "Đã đổi thành công. Bạn nhận được " + soLuongItem + " Thỏi vàng.");
+                    } else if (result == VndExchange.Result.DATABASE_ERROR) {
+                        Client.gI().kickSession(player.getSession());
                     }
                     break;
+                }
                 case GIVE_IT:
                     if (!player.isAdmin()) {
                         Service.gI().sendThongBao(player, "Không đủ quyền hạn!");

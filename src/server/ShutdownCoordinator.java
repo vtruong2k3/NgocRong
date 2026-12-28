@@ -92,6 +92,10 @@ public final class ShutdownCoordinator {
                 () -> {
                     Maintenance.isRunning = true;
                     ServerManager.isRunning = false;
+                    AutoSaveService activeSaver = AutoSaveService.ACTIVE;
+                    if (activeSaver != null) {
+                        activeSaver.stop();
+                    }
                     Network.gI().closeWithoutCallback();
                 },
                 () -> TransactionService.gI().cancelAllTrades(),

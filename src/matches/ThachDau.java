@@ -5,6 +5,7 @@ import matches.TYPE_LOSE_PVP;
 import matches.TYPE_PVP;
 import services.AchievementService;
 import player.Player;
+import server.AutoSaveService;
 import server.Client;
 import services.Service;
 import utils.Util;
@@ -61,6 +62,15 @@ public class ThachDau extends PVP {
 
     }
 
+    private static void saveStakeParties(Player p1, Player p2) {
+        AutoSaveService saver = AutoSaveService.ACTIVE;
+        if (saver == null) {
+            return;
+        }
+        saver.requestNow(p1);
+        saver.requestNow(p2);
+    }
+
     @Override
     public synchronized void dispose() {
         if (this.stakeHeld) {
@@ -81,6 +91,7 @@ public class ThachDau extends PVP {
                     Service.gI().sendMoney(this.p2);
                 }
             }
+            saveStakeParties(this.p1, this.p2);
         }
         super.dispose();
     }
@@ -101,6 +112,7 @@ public class ThachDau extends PVP {
         if (plWin.getSession() != null) {
             Service.gI().sendMoney(plWin);
         }
+        saveStakeParties(p1, p2);
     }
 
     @Override

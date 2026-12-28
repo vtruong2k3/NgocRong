@@ -41,7 +41,11 @@ public class QueueHandler implements Runnable {
                 }
                 try {
                     IMessageHandler handler = this.messageHandler;
-                    if (handler != null && currentSession.isConnected()) {
+                    if (message instanceof InternalTaskMessage internal) {
+                        if (currentSession.isConnected()) {
+                            internal.run();
+                        }
+                    } else if (handler != null && currentSession.isConnected()) {
                         handler.onMessage(currentSession, message);
                     }
                 } finally {

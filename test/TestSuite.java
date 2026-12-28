@@ -5,6 +5,7 @@ import boss.Boss;
 import boss.BossData;
 import boss.BossManager.BossManager;
 import consts.BossStatus;
+import consts.ConstItem;
 import consts.ConstMap;
 import consts.ConstNpc;
 import consts.ConstPlayer;
@@ -22,6 +23,7 @@ import player.Enemy;
 import player.Service.FriendAndEnemyService;
 import player.Service.InventoryService;
 import services.ItemService;
+import services.OpenPowerService;
 import services.RewardService;
 import services.shenron.SummonDragon;
 import data.BlackGokuResultSet;
@@ -81,6 +83,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import network.InternalTaskMessage;
 import network.Message;
 import network.MySession;
 import network.NetworkMetrics;
@@ -94,6 +97,7 @@ import npc.NpcOpenPolicy;
 import npc.OttSettlement;
 import npc.list.QuaTrung;
 import player.Pet;
+import player.NPoint;
 import player.Player;
 import player.system.Template.HeadAvatar;
 import player.system.Template.SkillTemplate;
@@ -139,6 +143,8 @@ import services.func.TradeSettlement;
 import services.func.TradeApproval;
 import services.func.TradePersistence;
 import services.func.UseItem;
+import services.func.VndExchange;
+import server.AutoSaveService;
 import server.Client;
 import server.Client.ClientShutdownResult;
 import server.Maintenance;
@@ -203,6 +209,12 @@ public final class TestSuite {
             testDaMaiSantaPosition();
             testDaMaiFarmDropPolicy();
             testLargeMobHpDamageDoesNotOverflow();
+            testBigBossTargetFilter();
+            testSpeedOpenPowerPayment();
+            testDiscipleStatFormulas();
+            testAutoSaveScheduling();
+            testSavePositionResolution();
+            testInternalTaskMessage();
             testDaMaiMapEntryPolicy();
             testServerAdminControlPanel();
             testBossPrepareBomAndMobDeathOnce();
@@ -214,6 +226,7 @@ public final class TestSuite {
             testSuperRankHistoryCodecAndPersistence();
             testShutdownCoordinatorSequenceAndFailureExit();
             testTradeEndToEndWorkflow();
+            testVndExchange();
             testMapAssetCacheAndZoneMapInfo();
             testLuckyRoundRewardTableSelection();
             testPlayerUpdateSingleOwnerAndNoLeak();
@@ -1257,6 +1270,263 @@ public final class TestSuite {
         };
         return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
                 new Class<?>[]{Connection.class}, handler);
+    }
+
+    private static void testVndExchange() throws Exception {
+        installDummyTemplates();
+        Manager.ITEM_TEMPLATES.get(ConstItem.THOI_VANG).isUpToUp = true;
+        Manager.ITEM_TEMPLATES.get(ConstItem.THOI_VANG).name = "Thỏi vàng";
+
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            Player player = new Player();
+            player.id = 99101;
+            player.isPlayer = true;
+            player.idMark.setLoadedAllDataPlayer(true);
+            MySession session = new MySession(socket);
+            session.userId = 8801;
+            session.actived = true;
+            session.vnd = 50_000;
+            player.setSession(session);
+            giveEmptyBagSlots(player, 5);
+
+            // Túi đầy: chỉ có ô trống đã bị lấp, không có chồng 457 để gộp.
+            List<Item> fullBag = new ArrayList<>();
+            Item blockedGoldBars = new Item();
+            blockedGoldBars.template = Manager.ITEM_TEMPLATES.get(ConstItem.THOI_VANG);
+            blockedGoldBars.quantity = 100;
+            blockedGoldBars.itemOptions.add(new Item.ItemOption(30, 1));
+            fullBag.add(blockedGoldBars);
+            player.inventory.itemsBag = fullBag;
+            AtomicInteger supplierCalls = new AtomicInteger();
+            equal(VndExchange.Result.BAG_FULL,
+                    VndExchange.exchange(player, 10_000, () -> {
+                        supplierCalls.incrementAndGet();
+                        throw new IllegalStateException("must not touch the database when the bag is full");
+                    }),
+                    "full bag rejects the exchange");
+            equal(0, supplierCalls.get(), "full bag never borrows a connection");
+            equal(50_000, session.vnd, "full bag leaves VND untouched");
+
+            player.inventory.itemsBag.clear();
+            giveEmptyBagSlots(player, 5);
+            for (int invalid : new int[]{-1, 0, 9_999, 10_500, 500_001}) {
+                equal(VndExchange.Result.INVALID_AMOUNT,
+                        VndExchange.exchange(player, invalid, () -> {
+                            supplierCalls.incrementAndGet();
+                            throw new IllegalStateException("invalid amount must not reach the database");
+                        }),
+                        "amount " + invalid + " rejected");
+            }
+            equal(0, supplierCalls.get(), "invalid amounts never borrow a connection");
+
+            session.actived = false;
+            equal(VndExchange.Result.NOT_ACTIVED,
+                    VndExchange.exchange(player, 10_000, () -> fakeVndConnection(-1).connection),
+                    "inactive account cannot exchange");
+            session.actived = true;
+
+            player.beforeDispose = true;
+            equal(VndExchange.Result.UNAVAILABLE,
+                    VndExchange.exchange(player, 10_000, () -> fakeVndConnection(-1).connection),
+                    "player being disposed cannot exchange");
+            player.beforeDispose = false;
+
+            equal(VndExchange.Result.UNAVAILABLE,
+                    VndExchange.exchange(player, 10_000, () -> {
+                        throw new SQLException("pool exhausted");
+                    }),
+                    "connection failure reports unavailable without kicking");
+            equal(50_000, session.vnd, "connection failure leaves VND untouched");
+            check(!player.skipDatabaseSaveAfterTradeFailure,
+                    "connection failure does not block later saves");
+
+            VndConnection accountShort = fakeVndConnection(-1);
+            accountShort.accountRows.set(0);
+            equal(VndExchange.Result.NOT_ENOUGH_VND,
+                    VndExchange.exchange(player, 10_000, () -> accountShort.connection),
+                    "database balance wins over the stale RAM balance");
+            equal(0, accountShort.commits.get(), "empty account update never commits");
+            equal(1, accountShort.rollbacks.get(), "empty account update rolls back");
+            equal(50_000, session.vnd, "rejected exchange leaves VND untouched");
+            equal(0, countItem(player.inventory.itemsBag, ConstItem.THOI_VANG),
+                    "rejected exchange leaves the bag untouched");
+            check(!player.skipDatabaseSaveAfterTradeFailure,
+                    "rejected exchange keeps later saves enabled");
+
+            VndConnection bagFailure = fakeVndConnection(2);
+            bagFailure.bagRows.set(0);
+            equal(VndExchange.Result.DATABASE_ERROR,
+                    VndExchange.exchange(player, 10_000, () -> bagFailure.connection),
+                    "bag write failure reports a database error");
+            equal(1, bagFailure.rollbacks.get(), "bag write failure rolls back the VND debit");
+            equal(50_000, session.vnd, "bag write failure leaves VND untouched");
+            equal(0, countItem(player.inventory.itemsBag, ConstItem.THOI_VANG),
+                    "bag write failure leaves the bag untouched");
+            check(player.skipDatabaseSaveAfterTradeFailure,
+                    "bag write failure blocks the stale snapshot from being saved");
+            player.skipDatabaseSaveAfterTradeFailure = false;
+
+            VndConnection success = fakeVndConnection(-1);
+            success.accountRows.set(1);
+            success.bagRows.set(1);
+            equal(VndExchange.Result.SUCCESS,
+                    VndExchange.exchange(player, 10_000, () -> success.connection),
+                    "valid exchange succeeds");
+            equal(40_000, session.vnd, "successful exchange debits RAM VND");
+            equal(20, countItem(player.inventory.itemsBag, ConstItem.THOI_VANG),
+                    "successful exchange credits 20 Thỏi vàng");
+            equal(1, success.commits.get(), "successful exchange commits once");
+            equal(0, success.rollbacks.get(), "successful exchange does not roll back");
+            equal(2, success.statements.get(), "successful exchange writes account and player");
+            check(success.autoCommit.get(), "exchange restores auto-commit after commit");
+            equal("update account set vnd = vnd - ? where id = ? and vnd >= ?",
+                    success.accountSql.get(), "account debit is guarded by the balance condition");
+
+            equal(VndExchange.Result.SUCCESS,
+                    VndExchange.exchange(player, 20_000, () -> fakeVndConnection(-1).connection),
+                    "second exchange still succeeds");
+            equal(60, countItem(player.inventory.itemsBag, ConstItem.THOI_VANG),
+                    "second exchange merges 40 bars into the existing 20-bar stack");
+            equal(1, countItems(player.inventory.itemsBag, ConstItem.THOI_VANG),
+                    "merged stack keeps a single slot for the template");
+            equal(20_000, session.vnd, "second exchange debits its own amount");
+
+            player.inventory.itemsBag.clear();
+            giveEmptyBagSlots(player, 2);
+            session.vnd = 15_000;
+            VndConnection sharedAccount = fakeVndConnection(-1);
+            sharedAccount.useBalance = true;
+            sharedAccount.balance.set(15_000);
+            AtomicInteger successes = new AtomicInteger();
+            AtomicInteger rejected = new AtomicInteger();
+            Thread[] threads = new Thread[2];
+            for (int i = 0; i < threads.length; i++) {
+                threads[i] = new Thread(() -> {
+                    VndExchange.Result result = VndExchange.exchange(player, 10_000,
+                            () -> sharedAccount.connection);
+                    if (result == VndExchange.Result.SUCCESS) {
+                        successes.incrementAndGet();
+                    } else if (result == VndExchange.Result.NOT_ENOUGH_VND) {
+                        rejected.incrementAndGet();
+                    }
+                });
+                threads[i].start();
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            equal(1, successes.get(), "only one of two concurrent exchanges succeeds");
+            equal(1, rejected.get(), "the second concurrent exchange is rejected for balance");
+            equal(5_000, session.vnd, "concurrent exchanges leave the exact remaining balance");
+            equal(5_000, sharedAccount.balance.get(), "database balance matches the RAM balance");
+            equal(20, countItem(player.inventory.itemsBag, ConstItem.THOI_VANG),
+                    "only one exchange credits Thỏi vàng");
+        }
+    }
+
+    private static final class VndConnection {
+        Connection connection;
+        final AtomicBoolean autoCommit = new AtomicBoolean(true);
+        final AtomicInteger statements = new AtomicInteger();
+        final AtomicInteger commits = new AtomicInteger();
+        final AtomicInteger rollbacks = new AtomicInteger();
+        final AtomicInteger accountRows = new AtomicInteger(1);
+        final AtomicInteger bagRows = new AtomicInteger(1);
+        final AtomicReference<String> accountSql = new AtomicReference<>("");
+        final AtomicInteger debit = new AtomicInteger(0);
+        final AtomicInteger balance = new AtomicInteger(Integer.MAX_VALUE);
+        volatile boolean useBalance;
+    }
+
+    private static VndConnection fakeVndConnection(int failAtStatement) {
+        VndConnection state = new VndConnection();
+        InvocationHandler handler = (proxy, method, args) -> switch (method.getName()) {
+            case "getAutoCommit" -> state.autoCommit.get();
+            case "setAutoCommit" -> {
+                state.autoCommit.set((Boolean) args[0]);
+                yield null;
+            }
+            case "prepareStatement" -> {
+                String sql = (String) args[0];
+                InvocationHandler statementHandler = (statementProxy, statementMethod, statementArgs) -> {
+                    switch (statementMethod.getName()) {
+                        case "setObject" -> {
+                            if (sql.startsWith("update account")
+                                    && statementArgs[1] instanceof Integer amount) {
+                                state.debit.set(amount);
+                            }
+                            return null;
+                        }
+                        case "close" -> {
+                            return null;
+                        }
+                        case "executeUpdate" -> {
+                            int number = state.statements.incrementAndGet();
+                            if (number == failAtStatement) {
+                                throw new SQLException("simulated exchange write failure " + number);
+                            }
+                            if (sql.startsWith("update account")) {
+                                state.accountSql.set(sql);
+                                if (state.accountRows.get() == 0) {
+                                    return 0;
+                                }
+                                if (!state.useBalance) {
+                                    return 1;
+                                }
+                                synchronized (state) {
+                                    if (state.balance.get() < state.debit.get()) {
+                                        return 0;
+                                    }
+                                    state.balance.addAndGet(-state.debit.get());
+                                    return 1;
+                                }
+                            }
+                            return state.bagRows.get();
+                        }
+                        default -> {
+                            return defaultValue(statementMethod.getReturnType());
+                        }
+                    }
+                };
+                yield Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
+                        new Class<?>[]{PreparedStatement.class}, statementHandler);
+            }
+            case "commit" -> {
+                state.commits.incrementAndGet();
+                yield null;
+            }
+            case "rollback" -> {
+                state.rollbacks.incrementAndGet();
+                yield null;
+            }
+            case "close" -> null;
+            default -> defaultValue(method.getReturnType());
+        };
+        state.connection = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, handler);
+        return state;
+    }
+
+    private static int countItems(List<Item> bag, int templateId) {
+        int slots = 0;
+        for (Item item : bag) {
+            if (item != null && item.isNotNullItem() && item.template.id == templateId) {
+                slots++;
+            }
+        }
+        return slots;
+    }
+
+    private static int countItem(List<Item> bag, int templateId) {
+        int total = 0;
+        for (Item item : bag) {
+            if (item != null && item.isNotNullItem() && item.template.id == templateId) {
+                total += item.quantity;
+            }
+        }
+        return total;
     }
 
     private static void testImageRequestPolicy() throws IOException {
@@ -4115,6 +4385,464 @@ public final class TestSuite {
                 "HP drain cannot take a mob below 1 HP");
         equal(0, MobPoint.calculateHpDrain(2_000_000_000, 1, 100),
                 "HP drain does not produce negative damage when the target is nearly empty");
+    }
+
+    private static void testBigBossTargetFilter() throws Exception {
+        ensureDummySkillClasses();
+        map.Map testMap = new map.Map(0, "BigBossTarget", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        Zone zone = testMap.zones.get(0);
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            MySession session = new MySession(socket) {
+                @Override public void sendMessage(Message msg) {
+                }
+            };
+
+            Player alive = bigBossPlayer(zone, session, 9701, 100, 100);
+            Player dead = bigBossPlayer(zone, session, 9702, 110, 100);
+            dead.nPoint.hp = 0;
+            Player invisible = bigBossPlayer(zone, session, 9703, 120, 100);
+            invisible.effectSkin.isVoHinh = true;
+            Player guarded = bigBossPlayer(zone, session, 9704, 130, 100);
+            guarded.satellite = new player.Satellite();
+            guarded.satellite.isDefend = true;
+            Player cosmeticPet = bigBossPlayer(zone, session, 9705, 140, 100);
+            cosmeticPet.isNewPet = true;
+
+            Mob robotTemplate = new Mob();
+            robotTemplate.tempId = consts.ConstMob.ROBOT_BAO_VE;
+            robotTemplate.point.setHpFull(1_000);
+            robotTemplate.point.sethp(1_000);
+            RobotBaoVe robot = new RobotBaoVe(robotTemplate);
+            robot.zone = zone;
+            robot.location.x = 100;
+            robot.location.y = 100;
+            check(robot.isBigBoss(), "Robot Bảo Vệ is a big boss");
+
+            Player chosen = robot.getPlayerCanAttack();
+            check(chosen == alive, "big boss skips dead, invisible, guarded and cosmetic pets");
+            check(chosen != null && !chosen.isDie(), "big boss target is alive");
+
+            dead.nPoint.hp = 0;
+            alive.zone = null;
+            check(robot.getPlayerCanAttack() == null || !robot.getPlayerCanAttack().isDie(),
+                    "big boss never selects a dead player when no valid target remains");
+            alive.zone = zone;
+
+            Mob normalMob = new Mob();
+            normalMob.zone = zone;
+            normalMob.tempId = 1;
+            normalMob.type = 1;
+            normalMob.location.x = 100;
+            normalMob.location.y = 100;
+            normalMob.point.setHpFull(1_000);
+            normalMob.point.sethp(1_000);
+            check(!normalMob.isBigBoss(), "regular mob is not a big boss");
+            Player normalChosen = normalMob.getPlayerCanAttack();
+            check(normalChosen == null || (!normalChosen.isDie() && !normalChosen.isNewPet),
+                    "regular mob keeps its original filtering");
+        }
+    }
+
+    private static Player bigBossPlayer(Zone zone, MySession session, long id, int x, int y) {
+        Player player = new Player();
+        player.id = id;
+        player.name = "BossTarget" + id;
+        player.isPlayer = true;
+        player.setSession(session);
+        player.zone = zone;
+        player.location.x = x;
+        player.location.y = y;
+        player.nPoint.hpg = 1_000;
+        player.nPoint.mpg = 1_000;
+        player.nPoint.calPoint();
+        player.nPoint.hp = player.nPoint.hpMax;
+        zone.addPlayer(player);
+        return player;
+    }
+
+    private static void testSpeedOpenPowerPayment() {
+        Player player = new Player();
+        player.id = 9801;
+        player.isPlayer = true;
+        player.nPoint.limitPower = 1;
+
+        player.inventory.gold = OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER - 1;
+        player.inventory.gem = 0;
+        equal(OpenPowerService.SpeedOpenResult.NOT_ENOUGH_GOLD,
+                OpenPowerService.gI().buySpeedOpen(player, player),
+                "one gold short cannot buy a limit step");
+        equal(1, player.nPoint.limitPower, "rejected purchase leaves the limit untouched");
+
+        player.inventory.gold = OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER;
+        equal(OpenPowerService.SpeedOpenResult.SUCCESS,
+                OpenPowerService.gI().buySpeedOpen(player, player),
+                "exact gold buys one limit step");
+        equal(2, player.nPoint.limitPower, "limit increases by one step");
+        equal(0L, player.inventory.gold, "gold is the only wallet charged");
+        equal(0, player.inventory.gem, "gem is untouched");
+
+        player.nPoint.limitPower = NPoint.MAX_LIMIT;
+        player.inventory.gold = OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER;
+        equal(OpenPowerService.SpeedOpenResult.UNAVAILABLE,
+                OpenPowerService.gI().buySpeedOpen(player, player),
+                "max limit cannot be bought again");
+        equal(OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER, player.inventory.gold,
+                "unavailable purchase leaves gold untouched");
+
+        Player owner = new Player();
+        owner.id = 9802;
+        owner.isPlayer = true;
+        owner.inventory.gold = OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER;
+        Pet pet = new Pet(owner);
+        pet.nPoint.limitPower = 1;
+        owner.pet = pet;
+        equal(OpenPowerService.SpeedOpenResult.SUCCESS,
+                OpenPowerService.gI().buySpeedOpen(owner, pet),
+                "owner can buy a limit step for the pet");
+        equal(2, pet.nPoint.limitPower, "pet limit increases");
+        equal(0L, owner.inventory.gold, "owner gold pays for the pet step");
+
+        owner.inventory.gold = OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER;
+        equal(OpenPowerService.SpeedOpenResult.UNAVAILABLE,
+                OpenPowerService.gI().buySpeedOpen(owner, null),
+                "missing pet is unavailable");
+        equal(OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER, owner.inventory.gold,
+                "missing pet leaves gold untouched");
+    }
+
+    private static void testDiscipleStatFormulas() {
+        ensureDummySkillClasses();
+        installDummyTemplates();
+        while (Manager.ITEM_TEMPLATES.size() <= NangCapDeTuVoCucHacThan.DA_MAI_ID) {
+            ItemTemplate template = new ItemTemplate();
+            template.id = (short) Manager.ITEM_TEMPLATES.size();
+            template.name = "Item " + template.id;
+            template.description = "";
+            template.type = 27;
+            Manager.ITEM_TEMPLATES.add(template);
+        }
+
+        Player master = new Player();
+        master.id = 99810;
+        master.isPlayer = true;
+        master.gender = ConstPlayer.TRAI_DAT;
+
+        check(PetService.gI().createOrReplacePet(master, (byte) 4, ConstPlayer.TRAI_DAT),
+                "test creates a Black Goku Rose pet");
+        Pet rose = master.pet;
+        rose.nPoint.mpg = 5_000;
+        rose.nPoint.dameg = 1_000;
+        rose.nPoint.hpg = 10_000;
+        master.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+
+        master.fusion.typeFusion = ConstPlayer.NON_FUSION;
+        rose.nPoint.calPoint();
+        int baseMp = rose.nPoint.mpMax;
+        int baseDame = rose.nPoint.dame;
+        check(baseMp > 0 && baseDame > 0, "Rose has a positive base KI and damage");
+
+        master.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+        rose.nPoint.calPoint();
+        int fusedMp = rose.nPoint.mpMax;
+        int fusedDame = rose.nPoint.dame;
+        equal(baseMp + baseMp * 60L / 100L, fusedMp, "fused Rose KI is 1.6x the base");
+        equal(baseDame + baseDame * 60L / 100L, fusedDame, "fused Rose damage is 1.6x the base");
+
+        for (int i = 0; i < 4; i++) {
+            rose.nPoint.calPoint();
+            equal(fusedMp, rose.nPoint.mpMax, "recalculating KI is stable (call " + (i + 2) + ")");
+            equal(fusedDame, rose.nPoint.dame, "recalculating damage is stable (call " + (i + 2) + ")");
+        }
+
+        master.fusion.typeFusion = ConstPlayer.NON_FUSION;
+        rose.nPoint.calPoint();
+        equal(baseMp, rose.nPoint.mpMax, "KI returns to base when fusion ends");
+        equal(baseDame, rose.nPoint.dame, "damage returns to base when fusion ends");
+
+        byte[] types = {0, 1, 2, 3};
+        int[] expectedMpPercent = {0, 5, 30, 40};
+        for (int index = 0; index < types.length; index++) {
+            Player owner = new Player();
+            owner.id = 99820 + index;
+            owner.isPlayer = true;
+            check(PetService.gI().createOrReplacePet(owner, types[index], ConstPlayer.TRAI_DAT),
+                    "create pet type " + types[index]);
+            Pet pet = owner.pet;
+            pet.nPoint.mpg = 5_000;
+            owner.fusion.typeFusion = ConstPlayer.NON_FUSION;
+            pet.nPoint.calPoint();
+            int petBaseMp = pet.nPoint.mpMax;
+            owner.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+            pet.nPoint.calPoint();
+            equal(petBaseMp + petBaseMp * expectedMpPercent[index] / 100,
+                    pet.nPoint.mpMax,
+                    "fused KI bonus for pet type " + types[index]);
+            pet.nPoint.calPoint();
+            equal(petBaseMp + petBaseMp * expectedMpPercent[index] / 100,
+                    pet.nPoint.mpMax,
+                    "fused KI bonus for pet type " + types[index] + " is stable on recalculation");
+        }
+
+        Player vipOwner = new Player();
+        vipOwner.id = 99830;
+        vipOwner.isPlayer = true;
+        check(PetService.gI().createOrReplacePet(vipOwner, Pet.TYPE_VIP, ConstPlayer.TRAI_DAT),
+                "create VIP pet");
+        Pet vip = vipOwner.pet;
+        vip.nPoint.mpg = 5_000;
+        vip.nPoint.hpg = 10_000;
+        vipOwner.fusion.typeFusion = ConstPlayer.NON_FUSION;
+        vip.nPoint.calPoint();
+        int vipBaseMp = vip.nPoint.mpMax;
+        vipOwner.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+        for (int i = 0; i < 3; i++) {
+            vip.nPoint.calPoint();
+            equal(vipBaseMp + vipBaseMp * 60 / 100, vip.nPoint.mpMax,
+                    "VIP KI stays 1.6x after recalculation " + (i + 1));
+        }
+
+        Player blackOwner = new Player();
+        blackOwner.id = 99840;
+        blackOwner.isPlayer = true;
+        check(PetService.gI().createOrReplacePet(blackOwner, (byte) 3, ConstPlayer.TRAI_DAT),
+                "create Black Goku pet");
+        Pet black = blackOwner.pet;
+        black.nPoint.dameg = 1_000;
+        black.nPoint.mpg = 5_000;
+        blackOwner.fusion.typeFusion = ConstPlayer.NON_FUSION;
+        black.nPoint.calPoint();
+        int blackBaseDame = black.nPoint.dame;
+        int blackBaseMp = black.nPoint.mpMax;
+        blackOwner.fusion.typeFusion = ConstPlayer.HOP_THE_PORATA;
+        black.nPoint.calPoint();
+        equal(blackBaseDame + blackBaseDame * 40L / 100L, black.nPoint.dame,
+                "fused Black Goku damage is 1.4x, matching HP and KI");
+        equal(blackBaseMp + blackBaseMp * 40L / 100L, black.nPoint.mpMax,
+                "fused Black Goku KI is 1.4x");
+
+        int[] mabuDame = new int[2];
+        int[] blackDame = new int[2];
+        for (int i = 0; i < 200; i++) {
+            Pet mabu = newPetOfType((byte) 1, 99850 + i);
+            Pet blackGoku = newPetOfType((byte) 3, 99950 + i);
+            mabuDame[0] = Math.min(mabuDame[0] == 0 ? mabu.nPoint.dameg : mabuDame[0], mabu.nPoint.dameg);
+            mabuDame[1] = Math.max(mabuDame[1], mabu.nPoint.dameg);
+            blackDame[0] = Math.min(blackDame[0] == 0 ? blackGoku.nPoint.dameg : blackDame[0], blackGoku.nPoint.dameg);
+            blackDame[1] = Math.max(blackDame[1], blackGoku.nPoint.dameg);
+        }
+        check(mabuDame[0] >= 50 && mabuDame[1] <= 120,
+                "new Mabư pets use the Mabư base damage range, got " + mabuDame[0] + "-" + mabuDame[1]);
+        check(blackDame[0] >= 70 && blackDame[1] <= 140,
+                "new Black Goku pets use the Black base damage range, got " + blackDame[0] + "-" + blackDame[1]);
+
+        Pet existing = newPetOfType((byte) 1, 99999);
+        existing.nPoint.dameg = 30;
+        existing.nPoint.calPoint();
+        equal(30, existing.nPoint.dameg, "already-saved pets keep their stored base damage");
+    }
+
+    private static Pet newPetOfType(byte typePet, long masterId) {
+        Player owner = new Player();
+        owner.id = masterId;
+        owner.isPlayer = true;
+        PetService.gI().createOrReplacePet(owner, typePet, ConstPlayer.TRAI_DAT);
+        return owner.pet;
+    }
+
+    private static void testAutoSaveScheduling() {
+        long[] clock = {0L};
+        List<Player> online = new ArrayList<>();
+        List<Runnable> queued = new ArrayList<>();
+        AtomicInteger saveCalls = new AtomicInteger();
+        AtomicBoolean saverResult = new AtomicBoolean(true);
+        AutoSaveService service = new AutoSaveService(
+                () -> new ArrayList<>(online),
+                (player, task) -> {
+                    queued.add(task);
+                    return true;
+                },
+                player -> {
+                    saveCalls.incrementAndGet();
+                    return saverResult.get();
+                },
+                () -> clock[0],
+                300_000L);
+
+        check(service.isEnabled(), "300-second autosave is enabled");
+        equal(0L, AutoSaveService.intervalMillisFromConfig(0), "0 disables autosave");
+        equal(60_000L, AutoSaveService.intervalMillisFromConfig(5), "values below 60 seconds are raised to 60");
+        equal(300_000L, AutoSaveService.intervalMillisFromConfig(300), "300 seconds stays 300");
+
+        Player fresh = autoSavePlayer(1);
+        fresh.lastSavedAt = 0;
+        online.add(fresh);
+        clock[0] = 299_000L;
+        equal(0, service.sweep(), "player is not saved one second before the interval");
+        clock[0] = 300_000L;
+        equal(1, service.sweep(), "player is queued exactly at the interval");
+        equal(1, queued.size(), "exactly one task is queued");
+        queued.remove(0).run();
+        equal(1, saveCalls.get(), "queued task performs the save");
+        equal(300_000L, fresh.lastSavedAt, "successful save stamps the current time");
+        clock[0] = 599_000L;
+        equal(0, service.sweep(), "saved player is not queued again before the next interval");
+
+        saverResult.set(false);
+        clock[0] = 600_000L;
+        equal(1, service.sweep(), "failed save is queued at the next interval");
+        queued.remove(0).run();
+        equal(330_000L, fresh.lastSavedAt,
+                "failed save retries 30 seconds later instead of waiting the full interval");
+        clock[0] = 629_000L;
+        equal(0, service.sweep(), "retry waits until 30 seconds have passed");
+        clock[0] = 630_000L;
+        saverResult.set(true);
+        equal(1, service.sweep(), "failed save is retried after 30 seconds");
+        queued.remove(0).run();
+        equal(630_000L, fresh.lastSavedAt, "successful retry stamps the current time");
+
+        online.clear();
+        queued.clear();
+        for (int i = 0; i < 12; i++) {
+            Player many = autoSavePlayer(100 + i);
+            many.lastSavedAt = 0;
+            online.add(many);
+        }
+        clock[0] = 1_000_000L;
+        equal(5, service.sweep(), "one sweep queues at most five players");
+        equal(5, queued.size(), "sweep does not over-queue");
+        queued.clear();
+        equal(5, service.sweep(), "second sweep picks up the next five");
+        queued.clear();
+        equal(2, service.sweep(), "third sweep picks up the remaining two");
+        queued.clear();
+        equal(0, service.sweep(), "nothing left to queue");
+
+        Player disposing = autoSavePlayer(200);
+        disposing.lastSavedAt = 0;
+        disposing.beforeDispose = true;
+        online.clear();
+        online.add(disposing);
+        equal(0, service.sweep(), "player being disposed is skipped");
+
+        online.clear();
+        Player rejectQueued = autoSavePlayer(201);
+        rejectQueued.lastSavedAt = 0;
+        online.add(rejectQueued);
+        AutoSaveService rejecting = new AutoSaveService(
+                () -> new ArrayList<>(online),
+                (player, task) -> false,
+                player -> {
+                    saveCalls.incrementAndGet();
+                    return true;
+                },
+                () -> clock[0],
+                300_000L);
+        equal(0, rejecting.sweep(), "rejected dispatch is not counted");
+        equal(0L, rejectQueued.lastSavedAt, "rejected dispatch restores the previous timestamp");
+
+        boolean previousMaintenance = Maintenance.isRunning;
+        Maintenance.isRunning = true;
+        try {
+            equal(0, service.sweep(), "maintenance suspends autosave");
+        } finally {
+            Maintenance.isRunning = previousMaintenance;
+        }
+
+        AutoSaveService disabled = new AutoSaveService(() -> List.of(fresh),
+                (player, task) -> {
+                    queued.add(task);
+                    return true;
+                },
+                player -> true, () -> clock[0], 0L);
+        check(!disabled.isEnabled(), "zero interval is disabled");
+        equal(0, disabled.sweep(), "disabled autosave never queues");
+        check(!disabled.requestNow(fresh), "disabled autosave refuses immediate saves");
+    }
+
+    private static Player autoSavePlayer(long id) {
+        Player player = new Player();
+        player.id = id;
+        player.name = "AutoSave" + id;
+        player.isPlayer = true;
+        player.idMark.setLoadedAllDataPlayer(true);
+        player.location.x = 100;
+        player.location.y = 100;
+        return player;
+    }
+
+    private static void testSavePositionResolution() {
+        Player online = autoSavePlayer(300);
+        online.isOffline = false;
+        online.beforeDispose = false;
+        online.gender = ConstPlayer.NAMEC;
+        online.mapIdBeforeLogout = 5;
+        int[] onlinePosition = PlayerDAO.resolveSavePosition(online);
+        equal(ConstPlayer.NAMEC + 21, onlinePosition[0], "online player is saved at home map");
+        equal(300, onlinePosition[1], "online player home X");
+        equal(336, onlinePosition[2], "online player home Y");
+
+        Player dead = autoSavePlayer(301);
+        dead.isOffline = true;
+        dead.beforeDispose = true;
+        dead.gender = ConstPlayer.XAYDA;
+        dead.mapIdBeforeLogout = 5;
+        dead.nPoint.hp = 0;
+        int[] deadPosition = PlayerDAO.resolveSavePosition(dead);
+        equal(ConstPlayer.XAYDA + 21, deadPosition[0], "dead player is saved at home map");
+
+        map.Map field = new map.Map(45, "SavePosMap", (byte) 0, (byte) 1, (byte) 1, (byte) 0, (byte) 0,
+                new int[1][1], new int[0], 1, 15, new ArrayList<>());
+        Manager.MAPS.add(field);
+        try {
+            Player offline = autoSavePlayer(302);
+            offline.isOffline = true;
+            offline.beforeDispose = true;
+            offline.gender = ConstPlayer.TRAI_DAT;
+            offline.mapIdBeforeLogout = 45;
+            offline.location.x = 700;
+            offline.location.y = 400;
+            offline.nPoint.hp = 1_000;
+            int[] offlinePosition = PlayerDAO.resolveSavePosition(offline);
+            equal(45, offlinePosition[0], "offline player keeps the map recorded at logout");
+            equal(700, offlinePosition[1], "offline player keeps X");
+            equal(400, offlinePosition[2], "offline player keeps Y");
+
+            Player offlinePvp = autoSavePlayer(303);
+            offlinePvp.isOffline = true;
+            offlinePvp.beforeDispose = true;
+            offlinePvp.gender = ConstPlayer.TRAI_DAT;
+            offlinePvp.mapIdBeforeLogout = 87;
+            offlinePvp.location.x = 700;
+            offlinePvp.location.y = 400;
+            int[] pvpPosition = PlayerDAO.resolveSavePosition(offlinePvp);
+            equal(ConstPlayer.TRAI_DAT + 21, pvpPosition[0],
+                    "offline player in Black Ball War is saved at home instead");
+        } finally {
+            Manager.MAPS.remove(field);
+        }
+    }
+
+    private static void testInternalTaskMessage() {
+        AtomicInteger ran = new AtomicInteger();
+        InternalTaskMessage task = new InternalTaskMessage(ran::incrementAndGet);
+        check(task instanceof Message, "internal task is a message");
+        try {
+            java.lang.reflect.Method run = InternalTaskMessage.class.getDeclaredMethod("run");
+            run.setAccessible(true);
+            run.invoke(task);
+            equal(1, ran.get(), "internal task runs its payload");
+            InternalTaskMessage failing = new InternalTaskMessage(() -> {
+                throw new IllegalStateException("boom");
+            });
+            run.invoke(failing);
+            check(true, "internal task swallows its own failure so the packet loop survives");
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("internal task reflection failed", e);
+        }
     }
 
     private static void testDaMaiMapEntryPolicy() {

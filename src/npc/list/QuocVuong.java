@@ -56,7 +56,7 @@ public class QuocVuong extends Npc {
                                 this.createOtherMenu(player, ConstNpc.OPEN_POWER_PET,
                                         "Ta sẽ truyền năng lượng giúp con mở giới hạn sức mạnh của đệ tử lên "
                                         + Util.numberToMoney(player.pet.nPoint.getPowerNextLimit()),
-                                        "Nâng ngay\n" + Util.numberToMoney(OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER) + " ngọc", "Đóng");
+                                        "Nâng ngay\n" + Util.numberToMoney(OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER) + " vàng", "Đóng");
                             } else {
                                 this.createOtherMenu(player, ConstNpc.IGNORE_MENU,
                                         "Sức mạnh của đệ con đã đạt tới giới hạn",
@@ -72,33 +72,27 @@ public class QuocVuong extends Npc {
                 switch (select) {
                     case 0 ->
                         OpenPowerService.gI().openPowerBasic(player);
-                    case 1 -> {
-                        if (player.inventory.gem >= OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER) {
-                            if (OpenPowerService.gI().openPowerSpeed(player)) {
-                                player.inventory.gem -= OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER;
-                                Service.gI().sendMoney(player);
-                            }
-                        } else {
-                            Service.gI().sendThongBao(player,
-                                    "Bạn không đủ ngọc để mở, còn thiếu "
-                                    + Util.numberToMoney((OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER - player.inventory.gem)) + " ngọc");
-                        }
-                    }
+                    case 1 -> speedOpen(player, player);
                 }
             } else if (player.idMark.getIndexMenu() == ConstNpc.OPEN_POWER_PET) {
                 if (select == 0) {
-                    if (player.inventory.gem >= OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER) {
-                        if (OpenPowerService.gI().openPowerSpeed(player.pet)) {
-                            player.inventory.gem -= OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER;
-                            Service.gI().sendMoney(player);
-                        }
-                    } else {
-                        Service.gI().sendThongBao(player,
-                                "Bạn không đủ ngọc để mở, còn thiếu "
-                                + Util.numberToMoney((OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER - player.inventory.gem)) + " ngọc");
-                    }
+                    speedOpen(player, player.pet);
                 }
             }
+        }
+    }
+
+    /** Mở nhanh một bậc giới hạn sức mạnh, thu 500 triệu vàng của người trả (P2-18). */
+    private void speedOpen(Player player, Player target) {
+        switch (OpenPowerService.gI().buySpeedOpen(player, target)) {
+            case SUCCESS ->
+                Service.gI().sendMoney(player);
+            case NOT_ENOUGH_GOLD ->
+                Service.gI().sendThongBao(player, "Bạn không đủ vàng để mở, còn thiếu "
+                        + Util.numberToMoney(OpenPowerService.COST_SPEED_OPEN_LIMIT_POWER - player.inventory.gold)
+                        + " vàng");
+            case UNAVAILABLE ->
+                Service.gI().sendThongBao(player, "Không thể thực hiện");
         }
     }
 }

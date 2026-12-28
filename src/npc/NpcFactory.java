@@ -84,6 +84,7 @@ import player.Player;
 import player.Pet;
 import item.Item;
 import matches.PVPService;
+import server.AutoSaveService;
 import server.Client;
 import server.Maintenance;
 import server.Manager;
@@ -614,6 +615,11 @@ public class NpcFactory {
                             Service.gI().sendThongBao(player, "Thắng!");
                             Service.gI().sendMoney(pl);
                             Service.gI().sendMoney(player);
+                        }
+                        AutoSaveService saver = AutoSaveService.ACTIVE;
+                        if (saver != null) {
+                            saver.requestNow(pl);
+                            saver.requestNow(player);
                         }
                     }
                     case ConstNpc.SUB_MENU -> {

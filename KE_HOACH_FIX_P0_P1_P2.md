@@ -219,6 +219,11 @@ Các dòng dưới đây đã được xác nhận trực tiếp trong mã. Mộ
 - **Đã chốt (15/12/2026):** Chỉ siết khoảng cách tối đa 60 px cho các NPC giao dịch tiền/tài sản/shop/cường hóa và map Ngọc Rồng Sao Đen; giữ nguyên cơ chế mở từ xa cho `LY_TIEU_NUONG`, `CALICK`, `DAU_THAN` (map nhà 21–23) và các NPC dẫn đường thông thường khác. Khi đổi map/khu, xóa ngữ cảnh NPC đã chọn để chặn xác nhận trễ.
 - **Đạt khi** thử 59, 60 và 61 px trên NPC giao dịch tiền, đổi khu sau mở, NPC ảo và từng trường hợp ngoại lệ. Không làm gián đoạn nhiệm vụ khởi đầu, gọi rồng hoặc menu hệ thống.
 
+### P0-20 · Đổi VND lấy Thỏi vàng
+
+- [ ] **Đã triển khai, chờ kiểm thử client/DB thật (28/12/2026):** [VndExchange](src/services/func/VndExchange.java) trừ VND và ghi túi trong một giao dịch, câu lệnh có `and vnd >= ?`, số tiền phải là bội 1.000đ, thêm `Player.saveLock` dùng chung với `Trade` và `tryUpdatePlayer`, xóa `PlayerDAO.subvnd`; `testVndExchange` đạt trong `PASS: 4868 assertions`, xem [plan P0-20](docs/plans/P0-20-doi-vnd-thoi-vang.md) và [hướng dẫn](docs/doi-vnd.md).
+- **Đạt khi** DB lỗi, túi đầy, số tiền sai hoặc hai lần đổi đồng thời không làm mất tiền hay sinh thêm Thỏi vàng, và kết quả khớp sau đăng nhập lại.
+
 **Điều kiện hoàn tất P0.** Tất cả luồng đã mở phải qua kiểm thử quyền, từ chối không đổi tài sản, giao dịch đồng thời, lỗi giữa chừng và đăng nhập lại. Luồng đã tạm khóa vẫn là việc tồn, không ghi là đã sửa. Chưa mở máy chủ công khai chỉ dựa vào kết quả biên dịch.
 
 ## P1 · Dữ liệu, hiệu năng và vận hành
@@ -300,6 +305,11 @@ Các dòng dưới đây đã được xác nhận trực tiếp trong mã. Mộ
 - Trình tự đề xuất là báo trước → ngừng nhận phiên mới ở thời điểm đóng → khóa giao dịch mới → hoàn tất hoặc hủy có kiểm soát việc đang xử lý → chụp dữ liệu nhất quán → lưu nhân vật, bang, đơn, xếp hạng → chờ kết quả → dừng tác vụ, socket và pool. Thay các đường thoát ngay bằng một quy trình đóng duy nhất.
 - **Đạt khi** chạy bảo trì lúc có giao dịch và phó bản, mô phỏng DB chậm hoặc lỗi. Không báo thành công hay thoát với mã thành công khi vẫn có bản ghi lỗi. Có danh sách ID cần thử lại, số liệu đối chiếu và quy trình tiếp tục khi mở lại.
 
+### P1-11 · Lưu định kỳ nhân vật đang online
+
+- [ ] **Đã triển khai, chờ kiểm thử server/DB thật (28/12/2026):** [AutoSaveService](src/server/AutoSaveService.java) xếp lưu trên luồng gói tin của từng người, chu kỳ `server.autosave.seconds` (mặc định 300, `0` là tắt), chia 5 người/giây, thử lại sau 30 giây; [InternalTaskMessage](src/network/InternalTaskMessage.java) chạy trong `QueueHandler`; `PlayerDAO.tryAutoSave` chỉ dùng `saveLock`, không giữ monitor `Player`; `resolveSavePosition` lưu người online về nhà; lưu ngay sau OTT, thách đấu và cho đậu. `testAutoSaveScheduling`, `testSavePositionResolution`, `testInternalTaskMessage` đạt trong `PASS: 4961 assertions`, xem [plan P1-11](docs/plans/P1-11-luu-dinh-ky-nhan-vat.md).
+- **Đạt khi** tắt ngang server thì người chơi mất tối đa khoảng một chu kỳ, lưu định kỳ không ghi đè giao dịch và không làm đứng vòng cập nhật.
+
 **Điều kiện hoàn tất P1.** Mọi kiểu dữ liệu có bài thử tương thích. Không tăng dần số tác vụ hoặc số tham chiếu sau khi nghỉ. Có kết quả đo cùng tải trước/sau và đã diễn tập tắt, khởi động lại, đọc lại dữ liệu.
 
 ## P2 · Gameplay, cấu hình và tài nguyên
@@ -353,6 +363,8 @@ Các dòng dưới đây đã được xác nhận trực tiếp trong mã. Mộ
 - Thống nhất bảng chỉ số 5 loại đệ trong [PetService](src/services/PetService.java#L212) và [NPoint](src/player/NPoint.java#L992). Hiện có 3 hàm sinh dữ liệu gốc cho 5 loại và hai nhánh tăng sức đánh cho loại 3, lần lượt 20% và 40%. Chốt một mức theo thiết kế. Tách khởi tạo đệ mới khỏi đọc đệ cũ, không tự tạo lại chỉ số đã luyện.
 - **Đạt khi** chỉ có bùa Trí Tuệ 4 thì 100 tiềm năng cơ sở thành 400. Sát thương cơ sở 100 khi đủ điều kiện hệ số 1,5 thành 150. Tốc độ cơ sở 8 cộng 25% thành 10 nếu không có hiệu ứng khác. Thử từng loại đệ khi không hợp thể và cả hai loại Porata. Tính lại nhiều lần không cộng dồn.
 
+- **Đã sửa ba lỗi, chờ kiểm thử client (28/12/2026):** KI hợp thể không còn tăng dần, đệ Black Goku hợp thể +40% thay vì +68%, đệ mới nhận đúng chỉ số gốc (Mabư 50–120, Beerus/Black/Rose 70–140); `testDiscipleStatFormulas` đạt, xem [plan P2-08](docs/plans/P2-08-chi-so-de-tu.md). Các ý còn lại của mã này (bùa Trí Tuệ 4, Makankosappo, làm tròn tốc độ) chưa làm.
+
 ### P2-09 · Vòng quay đúng bảng thưởng
 
 - [x] **Done (16/12/2026):** Đưa cờ `vip` của [RewardService.getListItemLuckyRound](src/services/RewardService.java#L38) vào nhánh chọn bảng. Đã rẽ nhánh nghiêm ngặt `if (vip)` / `else` giữa bảng VIP (ngọc/vé) và bảng thường (vàng), giữ nguyên xác suất từng bảng, gom `createVipRewardItem` và thêm overload truyền `Random`; `testLuckyRoundRewardTableSelection` đạt trong `run-tests.ps1` (`2.879` assertion) và người dùng xác nhận test vòng quay tại Thượng Đế OK (lưu ý riêng nút `Vòng quay đặc biệt` tại [ThuongDe.java](src/npc/list/ThuongDe.java#L145) vẫn truyền `USING_GOLD`, xem [plan P2-09](docs/plans/P2-09-vong-quay-bang-thuong-vip.md)).
@@ -395,6 +407,16 @@ Các dòng dưới đây đã được xác nhận trực tiếp trong mã. Mộ
 
 - [ ] So sánh [services/TrainingService](src/services/TrainingService.java) với [services/dungeon/TrainingService](src/services/dungeon/TrainingService.java). Các đường gọi đã kiểm tra trong `Controller`, `Mob` và NPC dùng bản `dungeon`. Chọn bản này làm ứng viên chính, so kết quả từng hàm rồi mới bỏ bản thừa. Kết hợp P1-04 cho tác vụ trễ.
 - **Đạt khi** quá trình khiêu chiến, kết thúc luyện tập và chuyển map hoạt động đúng. Mỗi lần tập offline chỉ cộng sức mạnh và thu phí hợp lệ một lần, kể cả sau khi đăng nhập lại. Kiểm tra sát mốc 60 giây, 30 phút, 24 giờ và vượt 24 giờ. Cả hai đường build đều biên dịch sau khi dọn import.
+
+### P2-17 · Mục tiêu của boss lớn
+
+- [ ] **Đã triển khai, chờ kiểm thử client (28/12/2026):** `Mob.getPlayerCanAttack` chỉ nới tầm cho boss lớn, không còn bỏ qua người chết, người vô hình, vệ tinh phòng thủ hay đệ kiểng; `testBigBossTargetFilter` đạt, xem [plan P2-17, P2-18](docs/plans/P2-17-P2-18-muc-tieu-quai-gia-quoc-vuong.md).
+- **Đạt khi** boss lớn chỉ đánh mục tiêu hợp lệ, quái thường giữ hành vi cũ.
+
+### P2-18 · Giá mở giới hạn sức mạnh ở Quốc Vương
+
+- [ ] **Đã triển khai, chờ kiểm thử client (28/12/2026):** `OpenPowerService.buySpeedOpen` thu 500 triệu vàng qua `ShopCostPayment`, nhãn nút và đơn vị bị trừ đã khớp; `testSpeedOpenPowerPayment` đạt, xem [plan P2-17, P2-18](docs/plans/P2-17-P2-18-muc-tieu-quai-gia-quoc-vuong.md).
+- **Đạt khi** đơn vị hiển thị và đơn vị bị trừ trùng nhau, thiếu tiền không đổi gì.
 
 ## Thứ tự triển khai và nghiệm thu
 

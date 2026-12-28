@@ -427,7 +427,9 @@ public class PetService {
     }
 
     private void createNewPet(Player player, boolean isMabu, boolean isBeerus, boolean isBlack, boolean isBlackGokuRose, byte... gender) {
-        int[] data = isMabu ? isBlackGokuRose ? getDataPetMabu() : getDataBlack() : getDataPetNormal();
+        int[] data = isMabu ? getDataPetMabu()
+                : (isBeerus || isBlack || isBlackGokuRose) ? getDataBlack()
+                : getDataPetNormal();
         Pet pet = new Pet(player);
         pet.name = "$" + (isMabu ? "Mabư" : isBeerus ? "Beerus" : isBlack ? "Black Goku" : isBlackGokuRose ? "Black Goku Rose" : "Đệ tử");
         pet.gender = (gender != null && gender.length != 0) ? gender[0] : (byte) Util.nextInt(0, 2);

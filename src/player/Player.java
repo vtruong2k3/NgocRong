@@ -101,6 +101,16 @@ public class Player implements Runnable {
     public boolean isCopy;
 
     public boolean beforeDispose;
+
+    /**
+     * Tuần tự hóa mọi lần ghi DB của nhân vật (P0-20, P1-11).
+     * Thứ tự khóa: monitor Player -> saveLock -> inventory. Không giữ monitor Player trong lúc ghi DB
+     * vì combat cần monitor đó.
+     */
+    public final java.util.concurrent.locks.ReentrantLock saveLock = new java.util.concurrent.locks.ReentrantLock();
+
+    /** Thời điểm lưu DB gần nhất, dùng cho lưu định kỳ (P1-11). */
+    public volatile long lastSavedAt = System.currentTimeMillis();
     private volatile boolean managedUpdateActive;
     private volatile long lastManagedUpdateTick = -1L;
     private final AtomicBoolean updateInProgress = new AtomicBoolean(false);

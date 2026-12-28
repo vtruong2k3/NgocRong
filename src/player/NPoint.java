@@ -897,26 +897,23 @@ public class NPoint {
 
         // Xử lý set worldcup
         if (this.player.setClothes.worldcup == 2) {
-            mpMax += (this.mpMax * 10 / 100L);
-        if (this.player.isPet && ((Pet) this.player).typePet == 1
-                && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
-            mpMax += (this.mpMax * 5 / 100L);
+            mpMax += (mpMax * 10 / 100L);
         }
-    }
 
-        // Xử lý pet br
-        if (this.player.isPet && ((Pet) this.player).typePet == 2
-                && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
-            mpMax += (this.mpMax * 30 / 100L);// MP berus
-        }
-        if (this.player.isPet && ((Pet) this.player).typePet == 3
-                && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
-            mpMax += (this.mpMax * 40 / 100L);// MP black
-        }
-        // Xử lý pet black goku rose
-        if (this.player.isPet && (((Pet) this.player).typePet == 4 || ((Pet) this.player).typePet == Pet.TYPE_VIP)
-                && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
-            mpMax += (this.mpMax * 60 / 100L);// MP black goku Rose
+        // Thưởng KI cho đệ khi sư phụ hợp thể Porata (tính trên mpMax đang dựng, không dùng this.mpMax)
+        if (this.player.isPet) {
+            Pet pet = (Pet) this.player;
+            if (pet.master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA
+                    || pet.master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2) {
+                int percent = switch (pet.typePet) {
+                    case 1 -> 5;
+                    case 2 -> 30;
+                    case 3 -> 40;
+                    case 4, Pet.TYPE_VIP -> 60;
+                    default -> 0;
+                };
+                mpMax += (mpMax * percent / 100L);
+            }
         }
 
         // Xử lý phù
@@ -1000,11 +997,6 @@ public class NPoint {
 //        for (Integer tl : this.tlSDDep) {
 //            dame += (dame * tl / 100L);
 //        }
-        // Xử lý pet pic
-        if (this.player.isPet && ((Pet) this.player).typePet == 3 && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
-            dame += (dame * 20 / 100L);
-        }
-
         // Xử lý pet mabư
         if (this.player.isPet && ((Pet) this.player).typePet == 1 && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
             dame += (dame * 5 / 100L);
@@ -1014,7 +1006,7 @@ public class NPoint {
         if (this.player.isPet && ((Pet) this.player).typePet == 2 && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
             dame += (dame * 30 / 100L);
         }
-        // Xử lý pet blackgoku rose
+        // Xử lý pet black goku
         if (this.player.isPet && ((Pet) this.player).typePet == 3 && (((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA || ((Pet) this.player).master.fusion.typeFusion == ConstPlayer.HOP_THE_PORATA2)) {
             dame += (dame * 40 / 100L);
         }

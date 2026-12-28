@@ -16,6 +16,7 @@ import network.Message;
 import consts.ConstTask;
 import database.NTTSqlFetcher;
 import database.PlayerDAO;
+import server.AutoSaveService;
 import server.Client;
 import server.Manager;
 import services.*;
@@ -198,6 +199,12 @@ public class ClanService {
                                 if (plReceive.isOffline) {
                                     plReceive.notify = plGive.name + " đã cho bạn " + peaCopy.template.name;
                                     PlayerDAO.updatePlayer(plReceive);
+                                }
+                                // Hai bên đều đổi túi: lưu ngay cả hai để sập nguồn không mất đậu
+                                AutoSaveService saver = AutoSaveService.ACTIVE;
+                                if (saver != null) {
+                                    saver.requestNow(plGive);
+                                    saver.requestNow(plReceive);
                                 }
                             } else {
                                 Service.gI().sendThongBao(plGive, "Không tìm thấy đậu trong rương");

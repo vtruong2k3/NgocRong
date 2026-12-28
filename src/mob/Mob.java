@@ -295,14 +295,19 @@ public class Mob {
         }
         int distance = 100;
         try {
+            boolean bigBoss = isBigBoss();
+            boolean aggressive = bigBoss || this.tempId > 18 || (this.tempId > 9 && this.type == 4);
             List<Player> players = this.zone.getNotBosses();
             for (Player pl : players) {
-                if (!pl.isDie() && !pl.isBoss && !pl.isNewPet && (pl.satellite == null || !pl.satellite.isDefend) && (pl.effectSkin == null || !pl.effectSkin.isVoHinh) && (this.tempId > 18 || (this.tempId > 9 && this.type == 4)) || isBigBoss()) {
-                    int dis = Util.getDistance(pl, this);
-                    if (dis <= distance || isBigBoss()) {
-                        plAttack = pl;
-                        distance = dis;
-                    }
+                if (!aggressive || pl.isDie() || pl.isBoss || pl.isNewPet
+                        || (pl.satellite != null && pl.satellite.isDefend)
+                        || (pl.effectSkin != null && pl.effectSkin.isVoHinh)) {
+                    continue;
+                }
+                int dis = Util.getDistance(pl, this);
+                if (dis <= distance || bigBoss) {
+                    plAttack = pl;
+                    distance = dis;
                 }
             }
             this.timeAttack = 2000;

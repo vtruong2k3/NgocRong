@@ -16,6 +16,7 @@ import player.Inventory;
 import player.Player;
 import player.system.GiftCodeRewardPlan;
 import skill.Skill;
+import map.Map;
 import map.Service.MapService;
 import utils.Logger;
 
@@ -326,35 +327,95 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
             return true;
         }
         synchronized (player) {
-            if (player.skipDatabaseSaveAfterTradeFailure) {
-                if (player.isOffline) player.dispose();
+            player.saveLock.lock();
+            try {
+                if (player.skipDatabaseSaveAfterTradeFailure) {
+                    if (player.isOffline) player.dispose();
+                    return true;
+                }
+                if (player.idMark == null || !player.idMark.isLoadedAllDataPlayer()) {
+                    return true;
+                }
+                long startedAt = System.currentTimeMillis();
+                try (Connection con = BlackGokuManager.getConnection()) {
+                    JdbcTransaction.execute(con, transactionConnection -> {
+                        updatePlayer(transactionConnection, player);
+                        return null;
+                    });
+                    if (player.isOffline) {
+                        Logger.log(Logger.PURPLE, TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin()
+                                + "m: Player " + player.name + " updated successfully! "
+                                + (System.currentTimeMillis() - startedAt) + "ms\n");
+                        player.dispose();
+                    } else {
+                        Logger.success(TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin()
+                                + "m: Player " + player.name + " saved successfully! "
+                                + (System.currentTimeMillis() - startedAt) + "ms\n");
+                    }
+                    return true;
+                } catch (Exception e) {
+                    Logger.logException(PlayerDAO.class, e, "Lỗi save player " + player.name);
+                    return false;
+                }
+            } finally {
+                player.saveLock.unlock();
+            }
+        }
+    }
+
+    /**
+     * Lưu người chơi đang online mà không giữ monitor của Player (combat cần monitor đó).
+     * Dùng cho lưu định kỳ; vẫn tôn trọng cờ bỏ lưu sau lỗi giao dịch.
+     */
+    public static boolean tryAutoSave(Player player) {
+        if (player == null) {
+            return true;
+        }
+        player.saveLock.lock();
+        try {
+            if (player.beforeDispose || player.isOffline || player.skipDatabaseSaveAfterTradeFailure
+                    || player.idMark == null || !player.idMark.isLoadedAllDataPlayer()) {
                 return true;
             }
-            if (player.idMark == null || !player.idMark.isLoadedAllDataPlayer()) {
-                return true;
-            }
-            long startedAt = System.currentTimeMillis();
             try (Connection con = BlackGokuManager.getConnection()) {
                 JdbcTransaction.execute(con, transactionConnection -> {
                     updatePlayer(transactionConnection, player);
                     return null;
                 });
-                if (player.isOffline) {
-                    Logger.log(Logger.PURPLE, TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin()
-                            + "m: Player " + player.name + " updated successfully! "
-                            + (System.currentTimeMillis() - startedAt) + "ms\n");
-                    player.dispose();
-                } else {
-                    Logger.success(TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin()
-                            + "m: Player " + player.name + " saved successfully! "
-                            + (System.currentTimeMillis() - startedAt) + "ms\n");
-                }
                 return true;
             } catch (Exception e) {
-                Logger.logException(PlayerDAO.class, e, "Lỗi save player " + player.name);
+                Logger.logException(PlayerDAO.class, e, "Lỗi lưu định kỳ player " + player.id);
                 return false;
             }
+        } finally {
+            player.saveLock.unlock();
         }
+    }
+
+    /**
+     * {mapId, x, y} để ghi vào `data_location`.
+     * Người đang online luôn ghi về nhà: `getMapCanJoin` có thể sửa `player.location` và map đang chạy
+     * không an toàn để nạp lại giữa chừng. Chỉ người đã thoát mới giữ map lúc thoát.
+     */
+    public static int[] resolveSavePosition(Player player) {
+        int[] home = {player.gender + 21, 300, 336};
+        if (player.isDie() || (!player.isOffline && !player.beforeDispose)) {
+            return home;
+        }
+        int mapId = player.mapIdBeforeLogout;
+        int x = player.location.x; // đọc trước vì getMapCanJoin có thể ghi vào location
+        int y = player.location.y;
+        if (MapService.gI().isMapDoanhTrai(mapId) || MapService.gI().isMapBlackBallWar(mapId)) {
+            return home;
+        }
+        // getMapCanJoin trả null khi mọi khu đã đủ người, không có nghĩa là map bị cấm.
+        // Chỉ từ chối khi map không tồn tại hoặc không còn khu nào cho phép vào.
+        Map target = MapService.gI().getMapById(mapId);
+        if (target == null || target.zones.isEmpty()
+                || ChangeMapService.gI().checkMapCanJoin(player, target.zones.get(0)) == null) {
+            return home;
+        }
+        return new int[]{mapId, x, y};
     }
 
     public static void updatePlayer(Connection con, Player player) throws Exception {
@@ -374,23 +435,15 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
                 String inventory = dataArray.toJSONString();
                 dataArray.clear();
 
-                int mapId = player.mapIdBeforeLogout;
-                int x = player.location.x;
-                int y = player.location.y;
+                int[] savePosition = resolveSavePosition(player);
+                int mapId = savePosition[0];
+                int x = savePosition[1];
+                int y = savePosition[2];
                 long hp = player.nPoint.hp;
                 long mp = player.nPoint.mp;
                 if (player.isDie()) {
-                    mapId = player.gender + 21;
-                    x = 300;
-                    y = 336;
                     hp = 1;
                     mp = 1;
-                } else {
-                    if (MapService.gI().isMapDoanhTrai(mapId) || MapService.gI().isMapBlackBallWar(mapId) || ChangeMapService.gI().checkMapCanJoin(player, MapService.gI().getMapCanJoin(player, mapId, 0)) == null) {
-                        mapId = player.gender + 21;
-                        x = 300;
-                        y = 336;
-                    }
                 }
 
                 //data vị trí
@@ -1142,25 +1195,6 @@ private static final ScheduledExecutorService scheduler = Executors.newScheduled
         return lastTimeLogout > lastTimeLogin;
     }
 
-    public static boolean subvnd(Player player, int num) {
-        PreparedStatement ps = null;
-        try (Connection con = BlackGokuManager.getConnection();) {
-            if (player.getSession().vnd >= num) {
-            } else {
-                return false;
-            }
-            ps = con.prepareStatement("update account set vnd = vnd - ? where id = ?");
-            ps.setInt(1, num);
-            ps.setInt(2, player.getSession().userId);
-            ps.executeUpdate();
-            player.getSession().vnd -= num;
-
-        } catch (Exception e) {
-            Logger.logException(PlayerDAO.class, e, "Lỗi update vvnd " + player.name);
-            return false;
-        }
-        return true;
-    }
     public static boolean MuaThanhVien(Player player, int num) {
         if (player == null || num <= 0) {
             return false;

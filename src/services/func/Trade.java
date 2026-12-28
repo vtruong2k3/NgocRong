@@ -436,7 +436,17 @@ public class Trade {
                 Player secondLock = firstLock == player1 ? player2 : player1;
                 synchronized (firstLock) {
                     synchronized (secondLock) {
-                        this.startTrade();
+                        firstLock.saveLock.lock();
+                        try {
+                            secondLock.saveLock.lock();
+                            try {
+                                this.startTrade();
+                            } finally {
+                                secondLock.saveLock.unlock();
+                            }
+                        } finally {
+                            firstLock.saveLock.unlock();
+                        }
                     }
                 }
             } finally {

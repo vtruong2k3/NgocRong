@@ -2,10 +2,18 @@ package services;
 import player.NPoint;
 import player.Pet;
 import player.Player;
+import shop.ShopCostPayment;
 
 public class OpenPowerService {
 
+    /** Giá mở nhanh một bậc giới hạn sức mạnh, tính bằng vàng (P2-18). */
     public static final int COST_SPEED_OPEN_LIMIT_POWER = 500000000;
+
+    public enum SpeedOpenResult {
+        SUCCESS,
+        UNAVAILABLE,
+        NOT_ENOUGH_GOLD
+    }
 
     private static OpenPowerService i;
 
@@ -55,6 +63,23 @@ public class OpenPowerService {
             }
             return false;
         }
+    }
+
+    /**
+     * Trừ vàng của {@code payer} rồi mở một bậc giới hạn cho {@code target}.
+     * Kiểm tra giới hạn và trừ tiền trước, chỉ mở khi đã trả đủ.
+     */
+    public SpeedOpenResult buySpeedOpen(Player payer, Player target) {
+        if (payer == null || payer.inventory == null || target == null || target.nPoint == null
+                || target.nPoint.limitPower >= NPoint.MAX_LIMIT) {
+            return SpeedOpenResult.UNAVAILABLE;
+        }
+        if (ShopCostPayment.charge(payer.inventory, ShopCostPayment.COST_GOLD,
+                COST_SPEED_OPEN_LIMIT_POWER) != ShopCostPayment.Result.SUCCESS) {
+            return SpeedOpenResult.NOT_ENOUGH_GOLD;
+        }
+        openPowerSpeed(target);
+        return SpeedOpenResult.SUCCESS;
     }
 
 }
